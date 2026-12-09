@@ -2,7 +2,7 @@
  * 播放队列：由「播放完成回调」驱动，禁止用固定 sleep 串播。
  * 支持 2.1 的播放顺序 / 重复次数 / 语速 / 音量 / 条目间隔（间隔计时器可随时取消）。
  */
-import { synthesize, speakNative, stopNative } from '../api/xfyun-tts.ts'
+import { synthesize, speakNative, stopNative } from '../api/tts.ts'
 import { absolutePath } from '../utils/plus-io.ts'
 import { errText, logger, safeUrl } from '../utils/log.ts'
 import type { Settings, Word } from './types.ts'
@@ -11,8 +11,11 @@ export interface Segment { text: string; lang: 'zh' | 'en'; label: string }
 export interface PlayOptions {
   speed: number
   volume: number
-  /** 英文口音：仅原生 / 浏览器 TTS 降级档有效（词典页用） */
+  /** 英文口音：仅在没带音色 / 原生降级时使用（词典 US / UK 芯片） */
   accent?: 'US' | 'UK'
+  /** 设置页从 /voices 选中的音色；按片段语种取对应一个 */
+  voiceEn?: string
+  voiceZh?: string
   /** 每条之间的间隔（秒），由需求 3 明确要求，不是串播估算 */
   gapSec?: number
   onSegStart?: (seg: Segment, index: number, total: number) => void
@@ -111,12 +114,18 @@ export class PlayQueue {
 
   private async playOne(seg: Segment, opts: PlayOptions): Promise<void> {
     if (this.cancelled) return
-    const speakOpts = { lang: seg.lang, speed: opts.speed, volume: opts.volume, accent: opts.accent }
+    const speakOpts = {
+      lang: seg.lang,
+      speed: opts.speed,
+      volume: opts.volume,
+      accent: opts.accent,
+      voice: seg.lang === 'en' ? opts.voiceEn : opts.voiceZh,
+    }
     const t0 = Date.now()
     try {
       const path = await synthesize(seg.text, speakOpts)
       if (this.cancelled) return
-      // 空路径 = UK 英音 / 音色不可用 / 无网，已降级安卓原生 TTS
+      // 空路径 = 中文音色未配置 / 服务不可用 / 无网，已降级安卓原生 TTS
       if (!path) {
         logger.debug('player.seg.native', { lang: seg.lang, ms: Date.now() - t0 })
         await speakNative(seg.text, speakOpts)

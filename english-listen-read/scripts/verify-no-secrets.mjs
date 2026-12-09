@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { PROJECT_ROOT, WORKSPACE_ROOT, readCredentialsFromDoc, SECRET_KEYS, GENERATED_FILE } from './credentials.mjs'
+import { PROJECT_ROOT, WORKSPACE_ROOT, readCredentialsFromDoc, SECRET_KEYS, OPTIONAL_SECRET_KEYS, GENERATED_FILE, loadLocalEnv } from './credentials.mjs'
 
 let secrets = []
 try {
@@ -14,6 +14,17 @@ try {
 } catch (e) {
   console.warn('凭据文档不可读，跳过明文比对：' + e.message)
 }
+// 自建语音服务的 Token 也纳入扫描：只用来比对，不打印值
+try {
+  const env = loadLocalEnv().env
+  const token = env.SHERPA_TOKEN
+  if (token && token.length >= 8 && !/REPLACE_?ME/.test(token)) secrets.push(token)
+  // 登录页测试账号密码也纳入扫描（用户名通常太短 / 太通用，不参与比对）
+  for (const k of OPTIONAL_SECRET_KEYS) {
+    const v = env[k]
+    if (v && v.length >= 8) secrets.push(v)
+  }
+} catch (_) { /* .env.local 不可读时跳过 */ }
 
 const SKIP_DIR = new Set(['node_modules', 'unpackage', 'dist', '.git', '.hbuilderx', '__pycache__'])
 const SCAN_EXT = /\.(ts|js|mjs|vue|json|md|scss|css|html|example|local)$/i

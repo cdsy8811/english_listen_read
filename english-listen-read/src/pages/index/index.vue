@@ -6,9 +6,7 @@
       <view class="glow glow-b" />
       <view class="hero-top">
         <view class="hero-copy">
-          <text class="hero-kicker">TODAY · 保持练习</text>
           <text class="hero-title">橙子英语</text>
-          <text class="hero-sub">把单词表变成你的听说练习</text>
         </view>
         <image class="hero-mark" src="/static/brand/mark.png" mode="aspectFit" />
       </view>
@@ -30,85 +28,54 @@
       </view>
     </view>
 
-    <!-- 快捷入口：一行四个，只保留图标与名称 -->
-    <view class="quick">
-      <view class="quick-item" @click="onCapture">
-        <view class="quick-icon icon-brand">拍</view>
-        <text class="quick-title">拍照入库</text>
+    <!-- 当前课本：点击进入课本选择页 -->
+    <view class="book-banner" @click="goTextbooks">
+      <view class="book-cover">{{ currentBook ? currentBook.publisher.slice(0, 1) || '课' : '课' }}</view>
+      <view class="book-main">
+        <text class="book-label">当前课本</text>
+        <text class="book-title">{{ currentBook?.title || '还没有选择课本' }}</text>
+        <text class="book-sub">{{ bookSub }}</text>
       </view>
-      <view class="quick-item" @click="goWrongbook">
-        <view class="quick-icon icon-rose">错</view>
-        <text class="quick-title">错词本</text>
-      </view>
-      <view class="quick-item" @click="goDict">
-        <view class="quick-icon icon-violet">词</view>
-        <text class="quick-title">电子词典</text>
-      </view>
-      <view class="quick-item" @click="goLibrary">
-        <view class="quick-icon icon-green">库</view>
-        <text class="quick-title">词库管理</text>
-      </view>
+      <text class="book-go">{{ currentBook ? '切换' : '选择' }} ›</text>
     </view>
 
-    <!-- 跟读快捷入口 -->
-    <view class="read-banner" @click="goRead">
-      <view class="read-banner-icon">▶</view>
-      <view class="read-banner-main">
-        <text class="read-banner-title">短文跟读</text>
-        <text class="read-banner-sub">手工添加 · 整段听 · 点词听 · 逐句检查</text>
-      </view>
-      <text class="read-banner-go">开始 ›</text>
-    </view>
-
-    <!-- 学习单元 -->
+    <!-- 我的记录：最近一次单词练习 / 短文跟读，点击继续 -->
     <view class="section-head">
-      <text class="section-title">我的单元</text>
-      <text class="section-more link" :class="{ active: multi }" @click="toggleMulti">
-        {{ multi ? '取消多选' : '多选模式' }}
-      </text>
+      <text class="section-title">我的记录</text>
+      <text v-if="sessions.length" class="section-more link" @click="goRecords">全部记录 ›</text>
     </view>
 
-    <view v-if="multi && library.units.length" class="multi-tip">
-      勾选多个单元，合并后一起练习测试
-    </view>
-
-    <view v-if="library.units.length" class="unit-list">
-      <view
-        v-for="(u, i) in library.units" :key="u.id"
-        class="unit-card"
-        :class="{ picked: multi && isPicked(u.id) }"
-        @click="onUnitTap(u.id)"
-      >
-        <view class="unit-cover" :style="{ background: cover(i) }">{{ badge(i) }}</view>
-        <view class="unit-main">
-          <text class="unit-title">{{ u.title }}</text>
-          <text class="unit-sub">{{ countOf(u.id) }} 个词条 · 四种练习</text>
+    <view v-if="sessions.length" class="record-groups">
+      <view v-for="g in groups" :key="g.key" class="record-group">
+        <text class="record-group-title">{{ g.label }}</text>
+        <view class="record-list">
+          <view v-for="s in g.items" :key="s.id" class="record-card" @click="continueSession(s)">
+            <view class="record-icon" :class="s.kind === 'read' ? 'icon-read' : 'icon-word'">
+              {{ s.kind === 'read' ? '读' : '词' }}
+            </view>
+            <view class="record-main">
+              <view class="record-line">
+                <text class="record-title">{{ s.title || '未命名' }}</text>
+                <text class="record-tag" :class="tagClass(s)">{{ labelOf(s) }}</text>
+              </view>
+              <text class="record-sub">{{ subOf(s) }}</text>
+              <text class="record-time">{{ whenText(s.started_at) }}</text>
+            </view>
+            <text class="record-go">继续 ›</text>
+          </view>
         </view>
-        <view v-if="multi" class="pick" :class="{ on: isPicked(u.id) }">
-          <text class="pick-mark">{{ isPicked(u.id) ? '✓' : '' }}</text>
-        </view>
-        <view v-else class="unit-arrow">›</view>
       </view>
     </view>
 
     <view v-else class="card empty-card">
       <view class="empty-mark">Aa</view>
-      <text class="empty-title">还没有学习单元</text>
-      <text class="sub">拍下书上的单词表，或先载入初一词汇体验</text>
-      <button class="btn empty-btn" @click="onCapture">拍照创建单元</button>
-      <button class="btn btn-plain empty-btn" @click="onSeed">载入初一词汇</button>
+      <text class="empty-title">还没有学习记录</text>
+      <text class="sub">去词库练一组单词，或读一段短文；这里会记下最近的练习，点一下就能继续。</text>
+      <button class="btn empty-btn" @click="goLibrary">去词库练习</button>
+      <button class="btn btn-plain empty-btn" @click="goRead">去短文跟读</button>
     </view>
 
     <view class="footer-note">离线可用 · 数据只保存在本机</view>
-
-    <view v-if="multi" class="multi-bar-space" />
-    <view v-if="multi" class="multi-bar">
-      <view class="multi-info">
-        <text class="multi-count">已选 {{ selected.length }} 个单元</text>
-        <text class="multi-sub">共 {{ selectedWords }} 个词条</text>
-      </view>
-      <button class="btn multi-btn" :disabled="!selected.length" @click="startMulti">开始练习</button>
-    </view>
   </view>
 </template>
 
@@ -116,37 +83,35 @@
 import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { useLibraryStore } from '@/store/library'
-import { listWords, listWrongWords } from '@/services/storage'
-import { seedBuiltinVocab, SEED_UNITS, SEED_WORDS } from '@/services/seed'
+import { getArticle, getUnit, listStudySessions, listWords, listWrongWords } from '@/services/storage'
+import {
+  getCurrentTextbook, gradeLabel, refreshTextbookCatalog, stageLabel, type Textbook,
+} from '@/services/textbook'
 import { ensurePrivacyNotice } from '@/utils/privacy'
+import { autoSync } from '@/services/sync'
+import { logger } from '@/utils/log'
+import type { StudySession } from '@/services/types'
 
 const library = useLibraryStore()
 const counts = ref<Record<string, number>>({})
 const wrongCount = ref(0)
-const multi = ref(false)
-const selected = ref<string[]>([])
+const sessions = ref<StudySession[]>([])
+const currentBook = ref<Textbook | null>(null)
+
+const groups = computed(() => [
+  { key: 'practice', label: '单词练习', items: sessions.value.filter((s) => s.kind !== 'read').slice(0, 3) },
+  { key: 'read', label: '短文跟读', items: sessions.value.filter((s) => s.kind === 'read').slice(0, 3) },
+].filter((g) => g.items.length))
 
 const totalWords = computed(() =>
   library.units.reduce((sum, u) => sum + (counts.value[u.id] || 0), 0),
 )
 
-const selectedWords = computed(() =>
-  selected.value.reduce((sum, id) => sum + (counts.value[id] || 0), 0),
-)
-
-const COVERS = [
-  'linear-gradient(135deg, #fdba74, #f97316)',
-  'linear-gradient(135deg, #34d399, #10b981)',
-  'linear-gradient(135deg, #fbbf24, #f59e0b)',
-  'linear-gradient(135deg, #f472b6, #ec4899)',
-  'linear-gradient(135deg, #38bdf8, #0ea5e9)',
-  'linear-gradient(135deg, #a78bfa, #8b5cf6)',
-]
-
-function cover(i: number) { return COVERS[i % COVERS.length] }
-function countOf(id: string) { return counts.value[id] || 0 }
-
-function badge(i: number) { return String(i + 1).padStart(2, '0') }
+const bookSub = computed(() => {
+  const b = currentBook.value
+  if (!b) return '点这里选择正在学的课本'
+  return [stageLabel(b.stage), gradeLabel(b.grade), b.semester].filter(Boolean).join(' · ')
+})
 
 async function refresh() {
   await library.refreshUnits()
@@ -155,66 +120,95 @@ async function refresh() {
   )
   counts.value = Object.fromEntries(entries)
   wrongCount.value = (await listWrongWords()).length
+  sessions.value = await listStudySessions(40)
+  currentBook.value = getCurrentTextbook()
 }
 
 onShow(async () => {
   void ensurePrivacyNotice()
   await refresh()
+  // 课本目录后台可能更新：静默刷新缓存（10 分钟内只拉一次）
+  void refreshTextbookCatalog().then((list) => {
+    if (list.length) currentBook.value = getCurrentTextbook()
+  })
+  // 首次注册后内置词库才写入，回首页时补一次同步（内部有 60 秒节流）。
+  void autoSync('index')
 })
 
 onPullDownRefresh(async () => {
   await refresh()
+  void refreshTextbookCatalog(true)
   uni.stopPullDownRefresh()
 })
 
-function openUnit(id: string) {
-  uni.navigateTo({ url: `/pages/mode/mode?unitId=${id}` })
-}
+function goTextbooks() { uni.navigateTo({ url: '/pages/textbook/select' }) }
+function goRecords() { uni.navigateTo({ url: '/pages/records/records' }) }
+function goLibrary() { uni.switchTab({ url: '/pages/library/library' }) }
+function goRead() { uni.switchTab({ url: '/pages/read/read' }) }
 
-function toggleMulti() {
-  multi.value = !multi.value
-  if (!multi.value) selected.value = []
-}
-
-function isPicked(id: string) { return selected.value.includes(id) }
-
-function onUnitTap(id: string) {
-  if (!multi.value) { openUnit(id); return }
-  selected.value = isPicked(id)
-    ? selected.value.filter((x) => x !== id)
-    : [...selected.value, id]
-}
-
-function startMulti() {
-  if (!selected.value.length) {
-    uni.showToast({ title: '请先选择至少一个单元', icon: 'none' })
+/** 继续上一次任务：单词练习回「选择练习模式」，跟读回对应文章。 */
+async function continueSession(s: StudySession) {
+  if (s.kind === 'read') {
+    const article = await getArticle(s.unit_id)
+    if (!article) {
+      uni.showToast({ title: '这篇短文已被删除', icon: 'none' })
+      return
+    }
+    uni.navigateTo({ url: `/pages/read/study?articleId=${encodeURIComponent(s.unit_id)}` })
     return
   }
-  const ids = library.units.filter((u) => selected.value.includes(u.id)).map((u) => u.id)
-  uni.navigateTo({ url: `/pages/mode/mode?unitIds=${ids.join(',')}` })
-}
-function onCapture() { uni.navigateTo({ url: '/pages/capture/capture' }) }
-function goWrongbook() { uni.navigateTo({ url: '/pages/wrongbook/wrongbook' }) }
-function goDict() { uni.navigateTo({ url: '/pages/dict/dict' }) }
-function goRead() { uni.switchTab({ url: '/pages/read/read' }) }
-function goLibrary() { uni.switchTab({ url: '/pages/library/library' }) }
 
-function onSeed() {
-  uni.showModal({
-    title: '载入初一词汇',
-    content: `将写入 ${SEED_UNITS} 个学习单元、${SEED_WORDS} 个词条（人教版七年级教材词汇表）。同 id 覆盖，重复载入不会建重复单元。`,
-    confirmText: '载入',
-    success: async (r) => {
-      if (!r.confirm) return
-      try {
-        const out = await seedBuiltinVocab()
-        await refresh()
-        uni.showToast({ title: `已载入 ${out.units} 单元 / ${out.words} 词`, icon: 'success' })
-      } catch (e) {
-        uni.showToast({ title: (e as Error).message || '载入失败', icon: 'none' })
-      }
-    },
-  })
+  const ids = String(s.unit_id || '').split(',').map((x) => x.trim()).filter(Boolean)
+  const existing: string[] = []
+  for (const id of ids) if (await getUnit(id)) existing.push(id)
+  if (!existing.length) {
+    uni.showToast({ title: '这个学习单元已被删除', icon: 'none' })
+    return
+  }
+  logger.info('page.index.continue', { kind: s.kind, units: existing.length })
+  uni.navigateTo({ url: `/pages/mode/mode?unitIds=${encodeURIComponent(existing.join(','))}` })
+}
+
+function labelOf(s: StudySession): string {
+  if (s.kind === 'read') return '跟读'
+  if (s.mode === 'dictation') return '默写'
+  return s.mode === '2.1' ? '共读' : s.mode === '2.2' ? '中英' : '英中'
+}
+
+function tagClass(s: StudySession): string {
+  if (s.kind === 'read') return 'tag-read'
+  if (s.mode === 'dictation') return 'tag-dict'
+  return s.mode === '2.1' ? 'tag-read' : 'tag-practice'
+}
+
+function subOf(s: StudySession): string {
+  const head = s.kind === 'read'
+    ? `${s.answered} 句检查`
+    : `${s.answered} 次作答 / ${s.total} 词`
+  const score = s.answered ? ` · 平均 ${s.avg_score} 分` : ''
+  return `${head}${score} · ${fmtDuration(s.duration_sec)}`
+}
+
+function fmtDuration(sec: number): string {
+  if (sec < 60) return `${sec} 秒`
+  if (sec < 3600) return `${Math.round(sec / 60)} 分钟`
+  const h = Math.floor(sec / 3600)
+  const m = Math.round((sec % 3600) / 60)
+  return `${h} 小时${m ? ` ${m} 分` : ''}`
+}
+
+function whenText(ts: number): string {
+  const d = new Date(ts)
+  const p = (n: number) => String(n).padStart(2, '0')
+  const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  const now = new Date()
+  const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
+  const yest = new Date(now.getTime() - 86400000)
+  const yesterday = `${yest.getFullYear()}-${p(yest.getMonth() + 1)}-${p(yest.getDate())}`
+  const time = `${p(d.getHours())}:${p(d.getMinutes())}`
+  if (day === today) return `今天 ${time}`
+  if (day === yesterday) return `昨天 ${time}`
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${time}`
 }
 </script>
 
@@ -233,103 +227,64 @@ function onSeed() {
 .glow-b { width: 180rpx; height: 180rpx; left: -70rpx; bottom: -90rpx; background: rgba(255, 255, 255, .09); }
 .hero-top { position: relative; display: flex; justify-content: space-between; align-items: flex-start; }
 .hero-copy { display: flex; flex-direction: column; }
-.hero-kicker { font-size: 20rpx; letter-spacing: 3rpx; color: rgba(255, 255, 255, .72); }
-.hero-title { font-size: 46rpx; font-weight: 700; margin-top: 8rpx; letter-spacing: 1rpx; }
-.hero-sub { font-size: 24rpx; color: rgba(255, 255, 255, .78); margin-top: 8rpx; }
-.hero-mark {
-  width: 104rpx; height: 104rpx; flex-shrink: 0;
-}
+.hero-title { font-size: 46rpx; font-weight: 700; letter-spacing: 1rpx; }
+.hero-mark { width: 104rpx; height: 104rpx; flex-shrink: 0; }
 .stats { position: relative; display: flex; align-items: center; margin-top: 34rpx; }
 .stat { flex: 1; display: flex; flex-direction: column; align-items: center; }
 .stat-num { font-size: 40rpx; font-weight: 700; line-height: 1.2; }
 .stat-label { font-size: 22rpx; color: rgba(255, 255, 255, .74); margin-top: 4rpx; }
 .stat-line { width: 1rpx; height: 48rpx; background: rgba(255, 255, 255, .25); }
 
-.quick { display: flex; flex-wrap: nowrap; gap: 14rpx; margin: 24rpx 0 8rpx; }
-.quick-item {
-  flex: 1; min-width: 0; background: #fff; border-radius: 26rpx; padding: 22rpx 6rpx 20rpx;
-  display: flex; flex-direction: column; align-items: center;
-  box-shadow: 0 8rpx 24rpx rgba(27, 33, 48, .05);
-}
-.quick-item:active { opacity: .85; }
-.quick-icon {
-  width: 68rpx; height: 68rpx; border-radius: 22rpx;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 28rpx; font-weight: 600; color: #fff;
-}
-.icon-brand { background: linear-gradient(135deg, #fdba74, #f97316); }
-.icon-rose { background: linear-gradient(135deg, #fb7185, #f43f5e); }
-.icon-green { background: linear-gradient(135deg, #34d399, #10b981); }
-.icon-violet { background: linear-gradient(135deg, #a78bfa, #7c5cf0); }
-.quick-title { font-size: 24rpx; font-weight: 600; margin-top: 12rpx; white-space: nowrap; }
-
-.read-banner {
+.book-banner {
   display: flex; align-items: center; gap: 20rpx;
   background: linear-gradient(135deg, #fff1e3, #ffe6cd);
   border: 2rpx solid #ffe0c2;
   border-radius: 26rpx; padding: 22rpx 24rpx; margin-top: 18rpx;
 }
-.read-banner:active { opacity: .85; }
-.read-banner-icon {
+.book-banner:active { opacity: .85; }
+.book-cover {
   width: 76rpx; height: 76rpx; border-radius: 22rpx; flex-shrink: 0;
-  background: var(--elr-primary); color: #fff;
+  background: linear-gradient(135deg, #fdba74, #f97316); color: #fff;
   display: flex; align-items: center; justify-content: center;
   font-size: 28rpx; font-weight: 700; line-height: 1;
 }
-.read-banner-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.read-banner-title { font-size: 28rpx; font-weight: 600; }
-.read-banner-sub { font-size: 21rpx; color: #6a7287; margin-top: 4rpx; }
-.read-banner-go { flex-shrink: 0; font-size: 24rpx; color: var(--elr-primary-dark); font-weight: 600; }
+.book-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.book-label { font-size: 20rpx; letter-spacing: 2rpx; color: var(--elr-primary-dark); }
+.book-title { font-size: 28rpx; font-weight: 600; margin-top: 4rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-sub { font-size: 21rpx; color: #6a7287; margin-top: 4rpx; }
+.book-go { flex-shrink: 0; font-size: 24rpx; color: var(--elr-primary-dark); font-weight: 600; }
 
 .section-more.link {
   color: var(--elr-primary-dark); background: #fff1e3;
   border-radius: 999rpx; padding: 6rpx 20rpx; font-size: 23rpx;
 }
-.section-more.link.active { color: #fff; background: var(--elr-primary); }
-.multi-tip { font-size: 22rpx; color: var(--elr-muted); margin: -4rpx 0 16rpx 4rpx; }
 
-.unit-list { display: flex; flex-direction: column; gap: 18rpx; }
-.unit-card {
-  display: flex; align-items: center; gap: 22rpx;
-  background: #fff; border-radius: 28rpx; padding: 22rpx 26rpx;
+.record-groups { display: flex; flex-direction: column; gap: 22rpx; }
+.record-group-title { display: block; font-size: 23rpx; color: var(--elr-muted); margin: 0 8rpx 12rpx; }
+.record-list { display: flex; flex-direction: column; gap: 16rpx; }
+.record-card {
+  display: flex; align-items: center; gap: 20rpx;
+  background: #fff; border-radius: 28rpx; padding: 22rpx 24rpx;
   box-shadow: 0 8rpx 26rpx rgba(27, 33, 48, .05);
-  border: 2rpx solid transparent; transition: border-color .2s, background .2s;
 }
-.unit-card:active { background: #fffdfb; }
-.unit-card.picked { border-color: var(--elr-primary-dark); background: #fffaf5; }
-.unit-cover {
-  width: 94rpx; height: 94rpx; border-radius: 26rpx; flex-shrink: 0;
+.record-card:active { background: #fffdfb; }
+.record-icon {
+  width: 76rpx; height: 76rpx; border-radius: 22rpx; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 32rpx; font-weight: 700; letter-spacing: 1rpx;
+  color: #fff; font-size: 27rpx; font-weight: 600;
 }
-.unit-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.unit-title { font-size: 32rpx; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.unit-sub { font-size: 23rpx; color: var(--elr-muted); margin-top: 8rpx; }
-.unit-arrow { color: #c3c9d8; font-size: 38rpx; }
-.pick {
-  width: 44rpx; height: 44rpx; border-radius: 50%; flex-shrink: 0;
-  border: 2rpx solid #d3d9e6; background: #fff;
-  display: flex; align-items: center; justify-content: center;
-}
-.pick.on { background: var(--elr-primary); border-color: var(--elr-primary-dark); }
-.pick-mark { color: #fff; font-size: 24rpx; font-weight: 700; line-height: 1; }
-
-.multi-bar-space { height: calc(140rpx + env(safe-area-inset-bottom)); }
-.multi-bar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: flex; align-items: center; gap: 22rpx;
-  padding: 18rpx 30rpx calc(18rpx + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, .97);
-  border-top-left-radius: 30rpx; border-top-right-radius: 30rpx;
-  box-shadow: 0 -10rpx 34rpx rgba(27, 33, 48, .10);
-}
-.multi-info { flex: 1; display: flex; flex-direction: column; }
-.multi-count { font-size: 27rpx; font-weight: 600; }
-.multi-sub { font-size: 21rpx; color: var(--elr-muted); margin-top: 4rpx; }
-.multi-btn {
-  width: 260rpx; margin: 0; padding: 20rpx 0; font-size: 27rpx;
-}
-.multi-btn[disabled] { background: #ecd9c9; color: #fff; }
+.icon-word { background: linear-gradient(135deg, #fdba74, #f97316); }
+.icon-read { background: linear-gradient(135deg, #a78bfa, #7c5cf0); }
+.record-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.record-line { display: flex; align-items: center; gap: 12rpx; }
+.record-title { font-size: 29rpx; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-tag { flex-shrink: 0; font-size: 20rpx; border-radius: 8rpx; padding: 2rpx 10rpx; }
+.tag-dict { color: #b45309; background: #fff4e5; }
+.tag-practice { color: var(--elr-primary-dark); background: #fff1e3; }
+.tag-read { color: #7c5cf0; background: #f2eeff; }
+.record-sub { font-size: 22rpx; color: var(--elr-muted); margin-top: 8rpx; }
+.record-time { font-size: 20rpx; color: #b3bacb; margin-top: 4rpx; }
+.record-go { flex-shrink: 0; font-size: 23rpx; color: var(--elr-primary-dark); font-weight: 600; }
 
 .empty-card { display: flex; flex-direction: column; align-items: center; padding: 56rpx 40rpx; }
 .empty-mark {
@@ -339,6 +294,7 @@ function onSeed() {
   display: flex; align-items: center; justify-content: center;
 }
 .empty-title { font-size: 32rpx; font-weight: 600; margin: 24rpx 0 10rpx; }
+.empty-card .sub { text-align: center; line-height: 1.6; }
 .empty-btn { width: 100%; margin-top: 22rpx; }
 .footer-note { text-align: center; font-size: 22rpx; color: #b3bacb; padding: 30rpx 0 10rpx; }
 </style>

@@ -90,10 +90,45 @@ function manager(): ReturnType<typeof uni.getRecorderManager> {
   return recorder
 }
 
+/**
+ * 本次运行实际使用的录音格式。
+ *
+ * 安卓：mp3（自建 Sherpa `/asr` 直接收容器格式）。
+ * iOS：系统没有 MP3 编码器，plus.audio 的 supportedFormats 里若没有 mp3，
+ *      就录 16k 单声道 PCM，上传前由 services/index.ts 套 44 字节 WAV 头（`pcmToWav`）。
+ *      每次启动只探测一次，日志里带 supported，真机上先看这一行。
+ */
+let chosenFormat: 'mp3' | 'PCM' | null = null
+
+export function recordFormat(): 'mp3' | 'PCM' {
+  if (chosenFormat) return chosenFormat
+  // #ifdef APP-PLUS
+  let supported: string[] = []
+  try {
+    const rec = plus.audio.getRecorder() as unknown as { supportedFormats?: string[] }
+    supported = Array.isArray(rec.supportedFormats) ? rec.supportedFormats : []
+  } catch (_) { /* 取不到就按平台默认值 */ }
+  chosenFormat = supported.length && !supported.includes('mp3') ? 'PCM' : 'mp3'
+  logger.info('rec.format.pick', { format: chosenFormat, supported })
+  // #endif
+  // #ifndef APP-PLUS
+  chosenFormat = 'mp3'
+  // #endif
+  return chosenFormat
+}
+
 /** 开始录音（同步返回：真正的开始以 onStart 事件为准，日志里有 afterMs）。 */
-export function startRecording(): void {
+export interface StartRecordingOptions {
+  /** 默认取 recordFormat()；流式识别测试用 PCM（16k / 单声道 / 16 bit，无压缩） */
+  format?: 'mp3' | 'PCM'
+  durationMs?: number
+}
+
+export function startRecording(opts: StartRecordingOptions = {}): void {
   if (started) logger.warn('rec.start.busy', { session: activeSession })
   const m = manager()
+  const format = opts.format ?? recordFormat()
+  const duration = Math.min(600000, Math.max(1000, opts.durationMs ?? 60000))
   sessionSeq++
   activeSession = sessionSeq
   startedAt = Date.now()
@@ -101,15 +136,16 @@ export function startRecording(): void {
   lastStop = null
   waiting = null
   logger.info('rec.start.req', {
-    session: activeSession, maxSec: 60, sampleRate: 16000, channels: 1, format: 'mp3',
+    session: activeSession, maxSec: Math.round(duration / 1000), sampleRate: 16000, channels: 1, format,
   })
   try {
     m.start({
-      duration: 60000,
+      duration,
       sampleRate: 16000,
       numberOfChannels: 1,
-      encodeBitRate: 48000,
-      format: 'mp3',
+      // encodeBitRate 只对压缩格式有意义；PCM 交给平台默认值
+      ...(format === 'mp3' ? { encodeBitRate: 48000 } : {}),
+      format,
     })
   } catch (e) {
     logger.error('rec.start.throw', { session: activeSession, msg: errText(e) })

@@ -1,6 +1,7 @@
 /** 仓储服务：页面 / store 只调这里，不写 SQL，不碰 plus.sqlite 细节。 */
 import { getDb, type DbAdapter } from '../utils/db.ts'
 import { logger } from '../utils/log.ts'
+import { markDeleted, markDirty } from './sync-store.ts'
 import type { ExportBundle, PracticeRecord, ReadArticle, ReadRecord, Settings, StudySession, Unit, Word, WordDraft } from './types.ts'
 import { DEFAULT_SETTINGS } from './types.ts'
 import { parseSentences, parseTranslations } from './passage.ts'
@@ -28,18 +29,24 @@ export async function createUnit(title: string, sourceImg = ''): Promise<Unit> {
     'INSERT OR REPLACE INTO unit (id, title, source_img, created_at) VALUES (?, ?, ?, ?)',
     [unit.id, unit.title, unit.source_img, unit.created_at],
   )
+  await markDirty('unit', unit.id, unit.created_at)
   return unit
 }
 
 export async function renameUnit(id: string, title: string): Promise<void> {
   await db().exec('UPDATE unit SET title = ? WHERE id = ?', [title, id])
+  await markDirty('unit', id)
 }
 
 export async function deleteUnit(id: string): Promise<void> {
+  const words = await db().all<{ id?: string }>('SELECT id FROM word WHERE unit_id = ?', [id])
   await db().tx([
     { sql: 'DELETE FROM word WHERE unit_id = ?', params: [id] },
     { sql: 'DELETE FROM unit WHERE id = ?', params: [id] },
   ])
+  const ts = Date.now()
+  for (const w of words) if (w.id) await markDeleted('word', String(w.id), ts)
+  await markDeleted('unit', id, ts)
 }
 
 /* ---------------- 词条 ---------------- */
@@ -89,6 +96,7 @@ export async function saveWords(words: Word[]): Promise<void> {
     sql: `INSERT OR REPLACE INTO word (${WORD_COLS}) VALUES (${WORD_HOLDERS})`,
     params: wordArgs(w),
   })))
+  for (const w of words) await markDirty('word', w.id)
 }
 
 export async function saveWord(w: Word): Promise<void> {
@@ -97,6 +105,7 @@ export async function saveWord(w: Word): Promise<void> {
 
 export async function deleteWord(id: string): Promise<void> {
   await db().exec('DELETE FROM word WHERE id = ?', [id])
+  await markDeleted('word', id)
 }
 
 /* ---------------- 练习记录 / 错词本 ---------------- */
@@ -106,13 +115,16 @@ export async function addRecord(r: PracticeRecord): Promise<void> {
     'INSERT OR REPLACE INTO practice_record (id, word_id, mode, input_type, raw_text, asr_text, score, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [r.id, r.word_id, r.mode, r.input_type, r.raw_text, r.asr_text, r.score, r.detail_json, r.created_at],
   )
+  await markDirty('practice_record', r.id, r.created_at)
   // 低分自动进错词本；「已掌握」记录用于移出错词本
   const w = await getWord(r.word_id)
   if (w) {
     if (r.input_type === 'mastered') {
       await db().exec('UPDATE word SET wrong = 0, wrong_count = 0 WHERE id = ?', [w.id])
+      await markDirty('word', w.id)
     } else if (r.score < DEFAULT_SETTINGS.wrongThreshold) {
       await db().exec('UPDATE word SET wrong = 1, wrong_count = wrong_count + 1 WHERE id = ?', [w.id])
+      await markDirty('word', w.id)
     }
   }
 }
@@ -150,6 +162,8 @@ export async function loadSettings(): Promise<Settings> {
 
 export async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
   await db().exec('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [key, JSON.stringify(value)])
+  // 服务端按整包设置同步，这里只标记「设置脏了」，推送时统一读取当前值。
+  await markDirty('setting', 'default')
 }
 
 /* ---------------- 音频缓存 ---------------- */
@@ -281,6 +295,7 @@ export async function createArticle(input: {
       JSON.stringify(article.sentences), JSON.stringify(article.translations), article.created_at,
     ],
   )
+  await markDirty('read_article', article.id, article.created_at)
   logger.info('read.article.create', {
     sentences: article.sentences.length, translated: article.translations.filter(Boolean).length,
   })
@@ -291,20 +306,26 @@ export async function renameArticle(id: string, title: string): Promise<void> {
   const name = String(title || '').trim().slice(0, 40)
   if (!name) return
   await db().exec('UPDATE read_article SET title = ? WHERE id = ?', [name, id])
+  await markDirty('read_article', id)
 }
 
 /** 补写逐句中文译文（学习页为老文章生成翻译后回写）。 */
 export async function updateArticleTranslations(id: string, translations: string[]): Promise<void> {
   const list = translations.map((t) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, 300))
   await db().exec('UPDATE read_article SET translations = ? WHERE id = ?', [JSON.stringify(list), id])
+  await markDirty('read_article', id)
   logger.info('read.article.translations', { id, translated: list.filter(Boolean).length })
 }
 
 export async function deleteArticle(id: string): Promise<void> {
+  const records = await db().all<{ id?: string }>('SELECT id FROM read_record WHERE article_id = ?', [id])
   await db().tx([
     { sql: 'DELETE FROM read_record WHERE article_id = ?', params: [id] },
     { sql: 'DELETE FROM read_article WHERE id = ?', params: [id] },
   ])
+  const ts = Date.now()
+  for (const r of records) if (r.id) await markDeleted('read_record', String(r.id), ts)
+  await markDeleted('read_article', id, ts)
 }
 
 export async function addReadRecord(r: ReadRecord): Promise<void> {
@@ -312,6 +333,7 @@ export async function addReadRecord(r: ReadRecord): Promise<void> {
     'INSERT OR REPLACE INTO read_record (id, article_id, sentence_index, asr_text, score, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [r.id, r.article_id, r.sentence_index, r.asr_text, r.score, r.detail_json, r.created_at],
   )
+  await markDirty('read_record', r.id, r.created_at)
 }
 
 /* ---------------- 学习记录（练习 / 跟读的时长与概况） ---------------- */
@@ -326,6 +348,7 @@ export async function addStudySession(s: StudySession): Promise<void> {
       s.total, s.answered, s.passed, s.avg_score, s.created_at,
     ],
   )
+  await markDirty('study_session', s.id, s.created_at)
   logger.info('study.session.add', {
     kind: s.kind, mode: s.mode, sec: s.duration_sec, answered: s.answered, avg: s.avg_score,
   })
@@ -350,7 +373,10 @@ export async function listStudySessions(limit = 100): Promise<StudySession[]> {
 }
 
 export async function clearStudySessions(): Promise<void> {
+  const rows = await db().all<{ id?: string }>('SELECT id FROM study_session')
   await db().exec('DELETE FROM study_session')
+  const ts = Date.now()
+  for (const r of rows) if (r.id) await markDeleted('study_session', String(r.id), ts)
   logger.info('study.session.clear', {})
 }
 
@@ -440,6 +466,8 @@ export async function importBundle(bundle: ExportBundle): Promise<{ units: numbe
     })
   }
   await db().tx(stmts)
+  for (const u of bundle.units) await markDirty('unit', u.id)
+  for (const w of bundle.words) await markDirty('word', w.id)
   return { units: bundle.units.length, words: bundle.words.length }
 }
 
@@ -456,6 +484,10 @@ export async function clearLibrary(): Promise<{ units: number; words: number; re
     { sql: 'DELETE FROM word' },
     { sql: 'DELETE FROM unit' },
   ])
+  const ts = Date.now()
+  for (const u of units) await markDeleted('unit', u.id, ts)
+  for (const w of words) await markDeleted('word', w.id, ts)
+  for (const r of records) await markDeleted('practice_record', r.id, ts)
   logger.info('library.clear', { units: units.length, words: words.length, records: records.length })
   return { units: units.length, words: words.length, records: records.length }
 }

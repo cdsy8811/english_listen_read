@@ -1,0 +1,20 @@
+{
+  "name": "textbook-fetcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "抓取头条「知语课堂」的电子课本页面图，作为橙子英语的基础数据（独立工具，不参与 App 构建）",
+  "scripts": {
+    "catalog": "node src/cli.mjs catalog",
+    "list": "node src/cli.mjs list",
+    "fetch": "node src/cli.mjs fetch",
+    "pdf": "node src/cli.mjs pdf"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "playwright-core": "^1.65.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

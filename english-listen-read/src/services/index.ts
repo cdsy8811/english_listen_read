@@ -13,8 +13,11 @@ import {
   buildPassageMessages, fallbackTitle, markdownToSentences, normalizePassageResult,
 } from './passage.ts'
 import { localPassageEvaluate } from './passage-eval.ts'
-import { synthesize, speakNative } from '../api/xfyun-tts.ts'
-import { transcribeRaw } from '../api/xfyun-iat.ts'
+import { synthesize, speakNative } from '../api/tts.ts'
+import { base64Decode } from '../utils/crypto.ts'
+import { stripWavHeader, recognizeSherpaFile } from './sherpa-asr.ts'
+import { pcmToWav } from '../api/sherpa.ts'
+import { absolutePath, writeBytes } from '../utils/plus-io.ts'
 import { semanticEvaluate, semanticPassageEvaluate } from '../api/xfyun-eval.ts'
 import { localEvaluate } from './evaluator.ts'
 import { CloudError, kb, logger } from '../utils/log.ts'
@@ -119,7 +122,7 @@ export async function evaluatePassage(expected: string, asrText: string): Promis
 /* ---------------- P3 合成 / 播放 ---------------- */
 
 /** 文本 → 本地音频路径；空路径表示已降级安卓原生 TTS。 */
-export async function speak(text: string, opts: { lang: 'zh' | 'en'; speed: number; volume: number }): Promise<string> {
+export async function speak(text: string, opts: { lang: 'zh' | 'en'; speed: number; volume: number; voice?: string }): Promise<string> {
   const t0 = Date.now()
   logger.debug('cap.speak.req', { lang: opts.lang, chars: text.length, speed: opts.speed })
   const path = await synthesize(text, opts)
@@ -137,18 +140,45 @@ export type { Segment, PlayOptions } from './player.ts'
 
 /* ---------------- P4 录音 / 听写 / 评价 ---------------- */
 
-/** 录音 → 转写文本；失败时抛错，由 UI 切到输入框作答。 */
-export async function transcribe(audioBase64: string, lang: 'zh' | 'en'): Promise<string> {
+/**
+ * 录音 → 转写文本（自建 Sherpa `POST /asr`，2026-12-09 起取代讯飞听写）。
+ *
+ * - 安卓录音是 mp3，直接把录音临时文件 multipart 上传；
+ * - iOS 录的是裸 PCM，先套 44 字节 WAV 头再上传（服务端只收容器格式）；
+ * - 服务端当前只装了英文 Whisper 时，返回的 `language` 不是 zh，这里明确报错，
+ *   由练习页退回输入框作答，而不是拿错误文本去打一个 0 分。
+ */
+export async function transcribe(audioBase64: string, lang: 'zh' | 'en', filePath?: string): Promise<string> {
   const t0 = Date.now()
-  logger.debug('cap.transcribe.req', { lang, kb: kb(audioBase64.length) })
-  const text = await transcribeRaw(audioBase64, lang)
-  logger.debug('cap.transcribe.ok', { lang, chars: text.length, ms: Date.now() - t0 })
-  return text
+  const format = recorder.recordFormat()
+  const path = await audioFileForAsr(audioBase64, filePath, format)
+  logger.debug('cap.transcribe.req', { lang, format, hasFile: !!filePath, kb: kb(audioBase64.length) })
+  const r = await recognizeSherpaFile(path)
+  if (lang === 'zh' && r.language && !/^zh/i.test(r.language)) {
+    throw new CloudError(`语音服务只加载了英文识别模型（language=${r.language}），中文请先用输入框作答`, -1)
+  }
+  logger.debug('cap.transcribe.ok', { lang, chars: r.text.length, language: r.language, ms: Date.now() - t0 })
+  return r.text
+}
+
+/** 把录音转成可上传的文件：mp3 直接复用临时文件，PCM 套 WAV 头写盘。 */
+async function audioFileForAsr(
+  audioBase64: string, filePath: string | undefined, format: 'mp3' | 'PCM',
+): Promise<string> {
+  if (format !== 'PCM' && filePath) return filePath
+  if (!audioBase64) throw new CloudError('没有录到音频数据，请重试')
+  const bytes = base64Decode(audioBase64)
+  if (format === 'PCM') {
+    const wav = pcmToWav(stripWavHeader(bytes))
+    return absolutePath(await writeBytes(`asr-${Date.now()}.wav`, wav, 'tmp'))
+  }
+  return absolutePath(await writeBytes(`asr-${Date.now()}.mp3`, bytes, 'tmp'))
 }
 
 export const startRecording = recorder.startRecording
 export const stopRecording = recorder.stopRecording
 export const recordAvailable = recorder.recordAvailable
+export type { RecordResult } from './recorder.ts'
 
 /** 内容正确度评价：先本地比对，模糊区间再用 X2.6 语义兜底（无网时只有本地分）。 */
 export async function evaluate(input: EvalInput): Promise<EvalResult> {
@@ -164,3 +194,25 @@ export async function evaluate(input: EvalInput): Promise<EvalResult> {
   return local
   // #endif
 }
+
+/* ---------------- 自建 Sherpa 语音服务（主朗读 / 主识别） ---------------- */
+
+export { activeVoiceId } from '../api/tts.ts'
+export {
+  cachedVoices, effectiveVoiceId, loadVoiceCatalog, voiceLabel, voicesForLang,
+} from './voice-catalog.ts'
+export type { VoiceCatalogResult } from './voice-catalog.ts'
+
+export { probeSherpa, sherpaTarget, speakSherpa, stopSherpaPlayback, splitForTts } from './sherpa-tts.ts'
+export type { SherpaSpeakResult, SherpaSegmentInfo, SpeakSherpaOptions } from './sherpa-tts.ts'
+export {
+  applyStreamEvent, emptyStreamState, pcmFromBase64, recognizeSherpaFile,
+  startLiveSherpaStream, streamDisplay, streamSherpaPcm, stripWavHeader,
+} from './sherpa-asr.ts'
+export type {
+  LiveStreamController, SherpaStreamHandlers, SherpaStreamResult, SherpaStreamState,
+} from './sherpa-asr.ts'
+export { livePcmAvailable } from '../utils/pcm-capture.ts'
+export { clearSherpaCache, sherpaCacheStats, SHERPA_CACHE_LIMIT_BYTES, SHERPA_CACHE_TTL_MS } from './sherpa-cache.ts'
+export { sherpaHttpMessage, SHERPA_TTS_MAX_CHARS, pcmToWav } from '../api/sherpa.ts'
+export type { SherpaAsrText, SherpaHealth, SherpaVoice } from '../api/sherpa.ts'

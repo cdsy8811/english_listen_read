@@ -18,10 +18,10 @@
 
     <view class="card about-card">
       <text class="about-title">数据与隐私</text>
-      <text class="about-line">· 词库、练习记录、跟读文章与译文只保存在本机 SQLite。</text>
+      <text class="about-line">· 词库、练习记录、跟读文章与译文先保存在本机 SQLite，登录后增量同步到自建服务器。</text>
       <text class="about-line">· 断网时首页、词库、错词本、已缓存音频与已保存文章仍可用。</text>
       <text class="about-line">· 语音识别、朗读合成、翻译与词典需要联网，调用讯飞接口。</text>
-      <text class="about-line">· 本 APK 为本人自用版本，密钥随包，请勿外传或分发。</text>
+      <text class="about-line">· 本安装包为本人自用版本，密钥随包，请勿外传或分发。</text>
     </view>
 
     <view class="card about-card">

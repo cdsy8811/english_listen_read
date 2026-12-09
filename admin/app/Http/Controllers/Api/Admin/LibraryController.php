@@ -22,6 +22,9 @@ class LibraryController extends Controller
         $data = $request->validate([
             'app_user_id' => ['required', 'integer', 'exists:app_users,id'],
             'title' => ['required', 'string', 'max:255'],
+            'publisher' => ['nullable', 'string', 'max:64'],
+            'grade' => ['nullable', 'string', 'max:32'],
+            'semester' => ['nullable', 'string', 'max:16'],
             'source_img' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -34,6 +37,9 @@ class LibraryController extends Controller
     {
         $data = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
+            'publisher' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'grade' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'semester' => ['sometimes', 'nullable', 'string', 'max:16'],
             'source_img' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 

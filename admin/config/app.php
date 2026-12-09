@@ -123,4 +123,19 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | App 自助注册
+    |--------------------------------------------------------------------------
+    |
+    | 默认开启。配置邀请码后，App 注册请求必须携带相同的 invite_code；
+    | 留空表示不校验邀请码。关闭后注册接口返回 422，账号仍可由后台创建。
+    |
+    */
+
+    'app_register' => [
+        'enabled' => (bool) env('APP_REGISTER_ENABLED', true),
+        'invite_code' => (string) env('APP_REGISTER_INVITE_CODE', ''),
+    ],
+
 ];

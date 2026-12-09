@@ -433,12 +433,16 @@ function speak(key: string, text: string, lang: 'en' | 'zh', accent?: 'US' | 'UK
   }
   playQueue.stop()
   speakingKey.value = key
-  // 例句 / 候选词跟随设置里的英美发音，单词卡上的 US / UK 芯片显式指定
+  // 例句 / 候选词跟随设置里的音色；单词卡上的 US / UK 芯片显式指定美音 / 英音
   const useAccent = lang === 'en' ? (accent || settings.data.accent) : undefined
+  const voiceEn = lang === 'en' && !accent ? settings.data.voiceEn : ''
+  const voiceZh = lang === 'zh' ? settings.data.voiceZh : ''
   void playQueue.playSegments([{ text: t, lang, label: lang === 'en' ? '英文' : '中文' }], {
     speed: settings.data.speed,
     volume: settings.data.volume,
     accent: useAccent,
+    voiceEn,
+    voiceZh,
     onSegEnd: () => { if (speakingKey.value === key) speakingKey.value = '' },
   })
 }

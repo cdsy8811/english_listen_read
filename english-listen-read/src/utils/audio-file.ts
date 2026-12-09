@@ -33,7 +33,7 @@ export async function saveAudioBytes(bytes: Uint8Array, hash: string): Promise<s
   // #endif
 }
 
-/** 兼容入口：base64 → 文件（分帧拼接请先解码再合并，见 mergeFrames）。 */
+/** 兼容入口：base64 → 文件（调用方先自行解码 / 拼接字节）。 */
 export function saveAudio(base64: string, hash: string): Promise<string> {
   logger.debug('audio.saveBase64', { hash, kb: kb(base64.length) })
   return saveAudioBytes(base64Decode(base64), hash)

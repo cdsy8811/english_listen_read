@@ -16,6 +16,9 @@
                 v-if="item.type === 'select'"
                 v-model="model[item.prop]"
                 :multiple="item.multiple"
+                :filterable="item.filterable ?? item.allowCreate"
+                :allow-create="item.allowCreate"
+                :default-first-option="item.allowCreate"
                 :placeholder="item.placeholder || `请选择${item.label}`"
                 clearable
                 style="width: 100%"

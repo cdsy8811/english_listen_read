@@ -37,6 +37,9 @@ class LibraryService extends BaseService
                 ? ['username' => $unit->appUser->username, 'nickname' => $unit->appUser->nickname]
                 : null,
             'title' => $unit->title,
+            'publisher' => (string) $unit->publisher,
+            'grade' => (string) $unit->grade,
+            'semester' => (string) $unit->semester,
             'source_img' => $unit->source_img,
             'words_count' => (int) ($unit->words_count ?? 0),
             'created_at_ms' => (int) $unit->created_at_ms,
@@ -54,6 +57,9 @@ class LibraryService extends BaseService
             'app_user_id' => $user->id,
             'uuid' => 'u_admin_'.Str::lower((string) Str::ulid()),
             'title' => trim((string) $data['title']),
+            'publisher' => trim((string) ($data['publisher'] ?? '')),
+            'grade' => trim((string) ($data['grade'] ?? '')),
+            'semester' => trim((string) ($data['semester'] ?? '')),
             'source_img' => (string) ($data['source_img'] ?? ''),
             'created_at_ms' => (int) ($data['created_at_ms'] ?? floor(microtime(true) * 1000)),
             'client_updated_at_ms' => (int) floor(microtime(true) * 1000),
@@ -68,6 +74,9 @@ class LibraryService extends BaseService
 
         $unit->fill([
             'title' => array_key_exists('title', $data) ? trim((string) $data['title']) : $unit->title,
+            'publisher' => array_key_exists('publisher', $data) ? trim((string) $data['publisher']) : $unit->publisher,
+            'grade' => array_key_exists('grade', $data) ? trim((string) $data['grade']) : $unit->grade,
+            'semester' => array_key_exists('semester', $data) ? trim((string) $data['semester']) : $unit->semester,
             'source_img' => array_key_exists('source_img', $data) ? (string) $data['source_img'] : $unit->source_img,
             'client_updated_at_ms' => (int) floor(microtime(true) * 1000),
             'sync_seq' => $seq,
@@ -208,7 +217,7 @@ class LibraryService extends BaseService
 
     public function exportWords(Request $request)
     {
-        $query = Word::query()->with('unit:id,uuid,title');
+        $query = Word::query()->with('unit:id,uuid,title,publisher,grade,semester');
 
         $this->handleSearch($query, array_merge($request->all(), ['keyword' => null]));
         $keyword = trim((string) $request->input('keyword', ''));
@@ -222,10 +231,13 @@ class LibraryService extends BaseService
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['单元', '单词', '音标UK', '音标US', '词性', '释义', '例句', '错词', '错误次数', '更新时间']);
+            fputcsv($out, ['出版社', '年级', '上下册', '单元', '单词', '音标UK', '音标US', '词性', '释义', '例句', '错词', '错误次数', '更新时间']);
 
             foreach ($rows as $word) {
                 fputcsv($out, [
+                    $word->unit?->publisher ?? '',
+                    $word->unit?->grade ?? '',
+                    $word->unit?->semester ?? '',
                     $word->unit?->title ?? '',
                     $word->word,
                     $word->phonetic_uk,

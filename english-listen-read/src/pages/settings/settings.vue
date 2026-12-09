@@ -26,13 +26,36 @@
       </view>
       <view class="set-row">
         <view class="set-main">
-          <text class="set-label">英美发音</text>
-          <text class="sub">讯飞英文为美音；选 UK 时用系统语音</text>
+          <text class="set-label">英文音色</text>
+          <text class="sub">{{ enVoiceSub }}</text>
         </view>
-        <picker :range="['US 美音', 'UK 英音']" @change="onAccent">
-          <text class="set-value">{{ settings.data.accent === 'US' ? 'US 美音' : 'UK 英音' }} ›</text>
-        </picker>
+        <view class="voice-actions">
+          <picker :range="enVoiceLabels" :value="enVoiceIndex" :disabled="!enVoices.length" @change="onEnVoice">
+            <text class="set-value">{{ enVoiceShort }} ›</text>
+          </picker>
+          <button class="btn btn-ghost btn-sm" @click="preview('en')">
+            {{ previewing === 'en' ? '停止' : '试听' }}
+          </button>
+        </view>
       </view>
+      <view v-if="zhVoices.length" class="set-row">
+        <view class="set-main">
+          <text class="set-label">中文音色</text>
+          <text class="sub">{{ zhVoiceSub }}</text>
+        </view>
+        <view class="voice-actions">
+          <picker :range="zhVoiceLabels" :value="zhVoiceIndex" @change="onZhVoice">
+            <text class="set-value">{{ zhVoiceShort }} ›</text>
+          </picker>
+          <button class="btn btn-ghost btn-sm" @click="preview('zh')">
+            {{ previewing === 'zh' ? '停止' : '试听' }}
+          </button>
+        </view>
+      </view>
+      <text v-else-if="voicesLoaded && !voiceError" class="voice-note">服务端 /voices 暂无中文音色，中文朗读使用系统 TTS。</text>
+      <text v-if="voiceError" class="voice-note warn">
+        {{ voiceError }}{{ voiceFromCache ? '（当前显示缓存列表）' : '' }}
+      </text>
       <view class="set-row">
         <view class="set-main">
           <text class="set-label">音量</text>
@@ -189,6 +212,13 @@
         <text class="title">运行状态</text>
       </view>
       <view class="divider" />
+      <view class="set-row" @click="openSpeechTest">
+        <view class="set-main">
+          <text class="set-label">语音服务测试</text>
+          <text class="sub">自建 Sherpa 的 TTS / ASR 联调页（健康检查、音色、整段与流式识别）</text>
+        </view>
+        <text class="set-value">打开 ›</text>
+      </view>
       <view class="set-row">
         <text class="set-label">凭据注入</text>
         <text class="set-value" :style="{ color: cloudReady ? '#22c55e' : '#f59e0b' }">
@@ -248,9 +278,13 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShow, onUnload } from '@dcloudio/uni-app'
 import { useSettingsStore } from '@/store/settings'
 import { useLibraryStore } from '@/store/library'
+import {
+  activeVoiceId, effectiveVoiceId, loadVoiceCatalog, playQueue, voiceLabel, voicesForLang,
+} from '@/services'
+import type { SherpaVoice } from '@/services'
 import { configSummary, cloudAvailable } from '@/api/runtime-config'
 import { exportLibrary, importLibraryJson } from '@/services/library-io'
 import { fileBackupAvailable, listBackups, readBackup } from '@/services/backup'
@@ -261,7 +295,7 @@ import { nativeFilePath } from '@/utils/plus-io'
 import { filePickerAvailable, pickTextFile } from '@/utils/file-picker'
 import { fileShareAvailable, shareFile } from '@/utils/share-file'
 import type { ExportOutcome } from '@/services/library-io'
-import type { Accent, AdvanceMode, PlayOrder, Strictness } from '@/services/types'
+import type { AdvanceMode, PlayOrder, Strictness } from '@/services/types'
 
 const settings = useSettingsStore()
 const library = useLibraryStore()
@@ -285,20 +319,145 @@ async function refreshCacheInfo() {
   cache.value = await cacheStats()
 }
 
-onShow(() => { void settings.load(); void refreshCacheInfo() })
+onShow(() => { void bootstrap() })
+
+/** 先加载本机设置，再用它跟服务端音色列表对账，避免默认值覆盖已保存音色。 */
+async function bootstrap() {
+  await settings.load()
+  await refreshCacheInfo()
+  await refreshVoices()
+}
 
 const playOrderLabels = ['英 → 中', '中 → 英', '仅英文']
 const playOrderIndex = computed(() => ['en-zh', 'zh-en', 'en-only'].indexOf(settings.data.playOrder))
 const strictLabel = computed(() => ({ loose: '宽松', normal: '标准', strict: '严格' })[settings.data.strictness])
 
-const onSpeed = (e: { detail: { value: number } }) => void settings.set('speed', Number(e.detail.value.toFixed(1)))
-const onVolume = (e: { detail: { value: number } }) => void settings.set('volume', e.detail.value)
+/* ---------------- 音色：列表来自服务端 GET /voices ---------------- */
+
+const PREVIEW_EN = 'Hello! Welcome to Orange English. Let\'s practise English together.'
+const PREVIEW_ZH = '你好，欢迎使用橙子英语。我们今天一起练习英语。'
+const voices = ref<SherpaVoice[]>([])
+const voicesLoaded = ref(false)
+const voiceError = ref('')
+const voiceFromCache = ref(false)
+const previewing = ref<'' | 'en' | 'zh'>('')
+let loadingVoices = false
+
+/** 拉取 /voices；失败时退回 uni Storage 里的缓存，不清空用户已选音色。 */
+async function refreshVoices() {
+  if (loadingVoices) return
+  loadingVoices = true
+  try {
+    const r = await loadVoiceCatalog()
+    if (r.voices.length) voices.value = r.voices
+    voiceError.value = r.error
+    voiceFromCache.value = r.fromCache
+    voicesLoaded.value = true
+    // 首次拿到列表时把「实际会用的默认音色」落进设置，保证选择器显示与播放一致
+    if (!settings.data.voiceEn && enVoices.value.length) {
+      const id = effectiveVoiceId(voices.value, 'en', activeVoiceId('en', settings.data.accent), settings.data.accent)
+      if (id) await settings.set('voiceEn', id)
+    }
+    if (!settings.data.voiceZh && zhVoices.value.length) {
+      const id = effectiveVoiceId(voices.value, 'zh', activeVoiceId('zh'))
+      if (id) await settings.set('voiceZh', id)
+    }
+  } finally {
+    loadingVoices = false
+  }
+}
+
+const enVoices = computed(() => voicesForLang(voices.value, 'en'))
+const zhVoices = computed(() => voicesForLang(voices.value, 'zh'))
+const enVoiceId = computed(() => effectiveVoiceId(
+  voices.value, 'en', settings.data.voiceEn || activeVoiceId('en', settings.data.accent), settings.data.accent,
+))
+const zhVoiceId = computed(() => effectiveVoiceId(
+  voices.value, 'zh', settings.data.voiceZh || activeVoiceId('zh'),
+))
+const enVoiceIndex = computed(() => Math.max(0, enVoices.value.findIndex((v) => v.id === enVoiceId.value)))
+const zhVoiceIndex = computed(() => Math.max(0, zhVoices.value.findIndex((v) => v.id === zhVoiceId.value)))
+const enVoiceLabels = computed(() => (enVoices.value.length
+  ? enVoices.value.map(voiceLabel)
+  : ['（未读取到音色列表）']))
+const zhVoiceLabels = computed(() => zhVoices.value.map(voiceLabel))
+const enVoice = computed(() => enVoices.value.find((v) => v.id === enVoiceId.value))
+const zhVoice = computed(() => zhVoices.value.find((v) => v.id === zhVoiceId.value))
+const enVoiceShort = computed(() => enVoice.value?.name || enVoiceId.value || '选择音色')
+const zhVoiceShort = computed(() => zhVoice.value?.name || zhVoiceId.value || '系统 TTS')
+const enVoiceSub = computed(() => {
+  if (!voicesLoaded.value) return '正在读取音色列表…'
+  if (!enVoices.value.length) return '未读取到英文音色，暂用配置默认值'
+  const prefix = settings.data.voiceEn ? '' : '默认 · '
+  return `${prefix}${enVoice.value ? voiceLabel(enVoice.value) : enVoiceId.value}`
+})
+const zhVoiceSub = computed(() => (zhVoice.value
+  ? `${settings.data.voiceZh ? '' : '默认 · '}${voiceLabel(zhVoice.value)}`
+  : '未配置'))
+
+async function onEnVoice(e: { detail: { value: number } }) {
+  const v = enVoices.value[e.detail.value]
+  if (!v) return
+  stopPreview()
+  await settings.set('voiceEn', v.id)
+  // accent 只保留给原生降级 / 词典的 US、UK 芯片；仍按所选音色的语言自动归类
+  await settings.set('accent', String(v.lang || '').toLowerCase().startsWith('en-gb') ? 'UK' : 'US')
+}
+
+async function onZhVoice(e: { detail: { value: number } }) {
+  const v = zhVoices.value[e.detail.value]
+  if (!v) return
+  stopPreview()
+  await settings.set('voiceZh', v.id)
+}
+
+/** 试听某一语种当前音色；再点一次停止。 */
+async function preview(lang: 'en' | 'zh') {
+  if (previewing.value === lang) {
+    playQueue.stop()
+    previewing.value = ''
+    return
+  }
+  if (previewing.value) {
+    playQueue.stop()
+    previewing.value = ''
+  }
+  if (!settings.data.volume) {
+    uni.showToast({ title: '音量是 0%，请先调大音量', icon: 'none' })
+    return
+  }
+  const text = lang === 'en' ? PREVIEW_EN : PREVIEW_ZH
+  previewing.value = lang
+  try {
+    await playQueue.playSegments([{ text, lang, label: lang === 'en' ? '英文音色试听' : '中文音色试听' }], {
+      speed: settings.data.speed,
+      volume: settings.data.volume,
+      accent: settings.data.accent,
+      voiceEn: lang === 'en' ? enVoiceId.value : settings.data.voiceEn,
+      voiceZh: lang === 'zh' ? zhVoiceId.value : settings.data.voiceZh,
+    })
+  } catch (e) {
+    uni.showToast({ title: `试听失败：${(e as Error).message || '请检查网络'}`, icon: 'none', duration: 2600 })
+  } finally {
+    previewing.value = ''
+  }
+}
+
+function stopPreview() {
+  if (!previewing.value) return
+  playQueue.stop()
+  previewing.value = ''
+}
+
+onUnload(() => stopPreview())
+
+const onSpeed = (e: { detail: { value: number } }) => { stopPreview(); void settings.set('speed', Number(e.detail.value.toFixed(1))) }
+const onVolume = (e: { detail: { value: number } }) => { stopPreview(); void settings.set('volume', e.detail.value) }
 const onGap = (e: { detail: { value: number } }) => void settings.set('itemGapSec', Number(e.detail.value.toFixed(1)))
 const onWait = (e: { detail: { value: number } }) => void settings.set('waitSec', e.detail.value)
 const onThreshold = (e: { detail: { value: number } }) => void settings.set('wrongThreshold', e.detail.value)
 // switch 的 change 事件在 vue-tsc 里被解析为 DOM 原生事件，用 any 承接 uni-app 的 detail
 const onAutoPlay = (e: any) => void settings.set('autoPlay', e.detail.value as boolean)
-const onAccent = (e: { detail: { value: number } }) => void settings.set('accent', (['US', 'UK'] as Accent[])[e.detail.value])
 const onAdvance = (e: { detail: { value: number } }) => void settings.set('advanceMode', (['submit', 'timer'] as AdvanceMode[])[e.detail.value])
 const onPlayOrder = (e: { detail: { value: number } }) => void settings.set('playOrder', (['en-zh', 'zh-en', 'en-only'] as PlayOrder[])[e.detail.value])
 const onRepeat = (e: { detail: { value: number } }) => void settings.set('repeatTimes', e.detail.value + 1)
@@ -309,6 +468,10 @@ function onReset() {
     title: '恢复默认设置', content: '只重置设置项，不会删除词库与练习记录。',
     success: (r) => { if (r.confirm) void settings.reset() },
   })
+}
+
+function openSpeechTest() {
+  uni.navigateTo({ url: '/pages/settings/speech' })
 }
 
 /* ---------------- 朗读缓存（省钱：命中不发请求） ---------------- */
@@ -520,6 +683,9 @@ function clearLogs() {
 
 .set-row { display: flex; align-items: center; justify-content: space-between; min-height: 92rpx; gap: 20rpx; }
 .set-main { display: flex; flex-direction: column; }
+.voice-actions { display: flex; align-items: center; gap: 14rpx; flex-shrink: 0; }
+.voice-note { display: block; margin: 4rpx 0 10rpx; font-size: 22rpx; color: var(--elr-muted); line-height: 1.6; }
+.voice-note.warn { color: #b45309; }
 .set-label { font-size: 28rpx; }
 .set-label.danger { color: var(--elr-err); }
 .set-value { font-size: 27rpx; color: var(--elr-primary-dark); }

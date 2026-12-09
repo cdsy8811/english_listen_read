@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\Admin\RecordController;
 use App\Http\Controllers\Api\Admin\RoleController;
 use App\Http\Controllers\Api\Admin\SystemController;
 use App\Http\Controllers\Api\Admin\SystemUserController;
+use App\Http\Controllers\Api\Admin\TextbookController;
 use Illuminate\Support\Facades\Route;
 
 // 管理后台 API：统一挂载在 /api/admin。
@@ -54,6 +55,13 @@ Route::prefix('admin')->group(function () {
             Route::post('units/{unit}/words', [LibraryController::class, 'storeWord'])->middleware('permission:library:add');
             Route::put('words/{word}', [LibraryController::class, 'updateWord'])->middleware('permission:library:edit');
             Route::delete('words/{word}', [LibraryController::class, 'destroyWord'])->middleware('permission:library:remove');
+        });
+
+        Route::middleware('permission:textbook')->prefix('textbooks')->group(function () {
+            Route::get('', [TextbookController::class, 'index']);
+            Route::post('', [TextbookController::class, 'store'])->middleware('permission:textbook:add');
+            Route::put('{textbook}', [TextbookController::class, 'update'])->middleware('permission:textbook:edit');
+            Route::delete('{textbook}', [TextbookController::class, 'destroy'])->middleware('permission:textbook:remove');
         });
 
         Route::middleware('permission:read')->prefix('read')->group(function () {

@@ -118,6 +118,10 @@ export interface Settings {
   /** 全局朗读速度 0.5–2.0 */
   speed: number
   accent: Accent
+  /** 自建服务英文音色 id（空 = 用配置里的默认英文音色） */
+  voiceEn: string
+  /** 自建服务中文音色 id（空 = 用配置 / 系统 TTS） */
+  voiceZh: string
   volume: number
   autoPlay: boolean
   /** 2.1 播放顺序 */
@@ -141,6 +145,9 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   speed: 1.0,
   accent: 'US',
+  /** 空 = 使用自建服务配置里的默认音色；设置页会从 /voices 里选 */
+  voiceEn: '',
+  voiceZh: '',
   volume: 80,
   autoPlay: true,
   /** 2.1 播放顺序：默认只读英文；要中英共读在设置页切「英 → 中 / 中 → 英」 */
@@ -171,8 +178,8 @@ export interface EvalResult {
 export interface Capabilities {
   recognize(imageBase64: string, encoding: string): Promise<string>
   extractWords(markdown: string): Promise<WordDraft[]>
-  speak(text: string, opts: { lang: 'zh' | 'en'; speed: number; volume: number }): Promise<string>
-  transcribe(audioBase64: string, lang: 'zh' | 'en'): Promise<string>
+  speak(text: string, opts: { lang: 'zh' | 'en'; speed: number; volume: number; voice?: string }): Promise<string>
+  transcribe(audioBase64: string, lang: 'zh' | 'en', filePath?: string): Promise<string>
   evaluate(input: EvalInput): Promise<EvalResult>
 }
 

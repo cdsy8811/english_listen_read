@@ -37,6 +37,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('app:prune-logs')->weeklyOn(1, '03:30')->withoutOverlapping(30);
     })
     ->withMiddleware(function (Middleware $middleware): void {
+        // 本站没有 Web 登录页：未登录一律交给异常处理返回 JSON 401。
+        // 默认实现会 route('login')，API 客户端不带 Accept: application/json 时会变成 500。
+        $middleware->redirectGuestsTo(fn (Request $request) => null);
+
         $middleware->alias([
             'permission' => CheckPermission::class,
             'log.operation' => LogOperation::class,

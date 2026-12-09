@@ -5,8 +5,8 @@
     "uniStatistics" : {
         "enable" : false
     },
-    "versionName" : "1.0.1",
-    "versionCode" : 101,
+    "versionName" : "1.0.2",
+    "versionCode" : 102,
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,
@@ -42,6 +42,15 @@
                 ]
             },
             "ios" : {
+                "appid" : "cn.hcplus.elr",
+                "devices" : "iphone",
+                "deploymentTarget" : "13.0",
+                "idfa" : false,
+                "privacyDescription" : {
+                    "NSCameraUsageDescription" : "用于拍摄单词表并识别成词库；照片只在你主动拍照时读取，用于文字识别。",
+                    "NSMicrophoneUsageDescription" : "用于跟读与默写练习的录音；录音只在你按住说话时采集，用于语音转写与内容评分。",
+                    "NSPhotoLibraryUsageDescription" : "用于从相册选择单词表照片并识别成词库；仅读取你主动选择的那张图片。"
+                },
                 "dSYMs" : false
             },
             "sdkConfigs" : {},
@@ -91,5 +100,21 @@
     },
     "mp-weixin" : {
         "appid" : ""
+    },
+    "app-harmony" : {
+        "distribute" : {
+            "bundleName" : "com.self.elr",
+            "signingConfigs" : {
+                "default" : {
+                    "certpath" : "c:\\Users\\cdsy8\\AppData\\Roaming\\HBuilder X\\extensions\\launcher\\agc-certs\\1791719643500.cer",
+                    "keyAlias" : "debugKey",
+                    "keyPassword" : "0000001BCAB67026B265102FBFD62A10DC3FD4F99896D18C9D30A24F23C6F283374B5B7A929626AD2C7F84",
+                    "profile" : "c:\\Users\\cdsy8\\AppData\\Roaming\\HBuilder X\\extensions\\launcher\\agc-certs\\1795328115678.p7b",
+                    "signAlg" : "SHA256withECDSA",
+                    "storeFile" : "c:\\Users\\cdsy8\\AppData\\Roaming\\HBuilder X\\extensions\\launcher\\agc-certs\\1791719643500.p12",
+                    "storePassword" : "0000001BCAB67026B265102FBFD62A10DC3FD4F99896D18C9D30A24F23C6F283374B5B7A929626AD2C7F84"
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,6 @@
 # App API v1
 
-Base URL：`https://your-domain.example/api/v1`
+Base URL：`https://en.hcplus.cn/api/v1`
 
 所有响应统一为：
 
@@ -30,6 +30,29 @@ GET /meta
 ```
 
 ## 2. 认证
+
+### 注册（App 自助）
+
+```http
+POST /auth/register
+Content-Type: application/json
+
+{
+  "username": "student1",
+  "password": "student123456",
+  "nickname": "小明",
+  "device_id": "android-uuid",
+  "device_name": "Pixel 8",
+  "platform": "android",
+  "app_version": "1.0.0",
+  "invite_code": ""
+}
+```
+
+- 账号规则：2–64 位字母、数字、`_` `.` `-`；密码 8–64 位。
+- 服务端配置 `APP_REGISTER_ENABLED=false` 时返回 422；配置 `APP_REGISTER_INVITE_CODE` 后必须传对 `invite_code`。
+- 成功响应与登录一致（`access_token` / `user` / `sync`），并多一个 `registered: true`。
+- 限流：每 IP 每分钟 10 次。
 
 ### 登录
 
@@ -72,7 +95,69 @@ GET /auth/me
 POST /auth/logout
 ```
 
-## 3. 增量同步
+## 3. 课本目录
+
+```http
+GET /textbooks?stage=junior&grade=7
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "list": [
+    {
+      "id": 23,
+      "stage": "junior",
+      "stage_label": "初中",
+      "grade": 7,
+      "grade_label": "七年级",
+      "publisher": "外研版",
+      "title": "外研版 七年级上册",
+      "semester": "上册",
+      "cover": "",
+      "sort": 70,
+      "book_key": "wy-7-1",
+      "page_count": 175,
+      "published": 1,
+      "has_content": true,
+      "cover_url": "https://en.hcplus.cn/storage/textbooks/junior/7/wy-7-1/cover.jpg",
+      "pdf_url": "https://en.hcplus.cn/storage/textbooks/junior/7/wy-7-1/wy-7-1.pdf",
+      "synced_at": "2026-12-01 15:30:00"
+    }
+  ],
+  "server_time_ms": 1795397000100
+}
+```
+
+- 只返回后台 `enabled=1` 的课本；`stage` / `grade` 可选，不传返回全部。
+- `stage`：`primary`（小学 3-6）/ `junior`（初中 7-9）/ `senior`（高中 10-12）。
+- 课本目录是后台共享字典，不参与增量同步；App 拉取后写本地缓存，断网读缓存。
+- `has_content=false` 表示只有目录条目、还没有正文（`page_count=0`、`pdf_url=""`），App 应禁用「打开」。
+- `cover_url` / `pdf_url` 是完整 URL（域名取 `APP_URL`），文件在 `storage/app/public` 下。
+- 后台管理：`/api/admin/textbooks`（权限 `textbook`、`textbook:add`、`textbook:edit`、`textbook:remove`）。
+
+### 课本详情（逐页）
+
+```http
+GET /textbooks/23
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "textbook": { "id": 23, "title": "外研版 七年级上册", "page_count": 175, "has_content": true, "...": "同目录行" },
+  "page_count": 175,
+  "pages": [
+    { "page_no": 1, "url": "https://en.hcplus.cn/storage/textbooks/junior/7/wy-7-1/pages/001.jpg", "width": 912, "height": 1223, "bytes": 172087 }
+  ]
+}
+```
+
+- 一次返回全部页（单本最多约 200 页，约 20 KB JSON），App 拿到即可整本翻页。
+- `page_no` 从 1 开始，与文件名一一对应；`width/height` 可用于预排版，避免图片加载时跳动。
+- 停用（`enabled=0`）或已删除的课本返回 404，App 按「课本不存在」处理。
+
+## 4. 增量同步
 
 ### 拉取
 
@@ -89,7 +174,7 @@ GET /sync/pull?cursor=0&limit=500
       "id": "u_abc",
       "seq": 41,
       "updated_at_ms": 1795397000000,
-      "data": {"title": "Unit 1", "source_img": "", "created_at": 1795397000000}
+      "data": {"title": "Unit 1", "publisher": "人教版", "grade": "七年级", "semester": "上册", "source_img": "", "created_at": 1795397000000}
     }
   ],
   "next_cursor": 41,
@@ -142,7 +227,7 @@ Content-Type: application/json
 
 | entity | 必填 | data |
 |---|---|---|
-| `unit` | `title` | `title, source_img, created_at(ms)` |
+| `unit` | `title` | `title, publisher, grade, semester, source_img, created_at(ms)`（教材信息可空，App 不传时保留服务端值） |
 | `word` | `unit_id, word` | `unit_id, word, phonetic_uk, phonetic_us, pos, translation, example, audio_path, sort, wrong, wrong_count` |
 | `practice_record` | `word_id, mode` | `word_id, mode, input_type, raw_text, asr_text, score, detail_json(string), created_at(ms)` |
 | `read_article` | `title` | `title, source_img, sentences(string[]), translations(string[]), created_at(ms)` |
@@ -158,7 +243,7 @@ GET /sync/status
 
 返回当前游标与各实体数量，用于「我的」页展示。
 
-## 4. AI 接口
+## 5. AI 接口
 
 所有 AI 接口都需要登录，默认每 IP 每分钟 60 次；每用户每日配额由后台
 「系统配置 → ai_daily_quota」控制，超限返回 HTTP 429 + `retry_after`。
@@ -270,7 +355,7 @@ POST /ai/passage-evaluate   {"expected":"The sun rises.","asr_text":"The sun ris
 → PassageEval（score / words / extra / hit / total / feedback / semantic）
 ```
 
-## 5. 错误与排错
+## 6. 错误与排错
 
 | 场景 | HTTP | code |
 |---|---|---|

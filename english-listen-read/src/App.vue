@@ -1,11 +1,33 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from '@dcloudio/uni-app'
-import { initDatabase } from '@/utils/db'
+import { getDb, initDatabase } from '@/utils/db'
 import { useSettingsStore } from '@/store/settings'
+import { useAuthStore } from '@/store/auth'
 import { checkClockOffset } from '@/utils/clock'
 import { credentialsReady } from '@/api/runtime-config'
+import { cloudBase } from '@/api/cloud'
+import { errText, logger } from '@/utils/log'
+import { getPlatformName, getAppVersion } from '@/services/session'
 import { playQueue } from '@/services'
+import { autoSync, syncNow } from '@/services/sync'
 import { sweepOrphanAudio } from '@/services/tts-cache'
+
+const auth = useAuthStore()
+
+function currentRoute(): string {
+  try {
+    const pages = getCurrentPages()
+    return String(pages[pages.length - 1]?.route || '')
+  } catch (_) {
+    return ''
+  }
+}
+
+/** 必须登录：没有 token 时统一回登录页（已在登录页则不动，避免循环）。 */
+function requireLogin(): void {
+  if (currentRoute() === 'pages/login/login') return
+  uni.reLaunch({ url: '/pages/login/login' })
+}
 
 onLaunch(async () => {
   // 本地库先行：断网时首页、词条、错词本、设置必须可用
@@ -16,7 +38,23 @@ onLaunch(async () => {
     void sweepOrphanAudio()
   } catch (e) {
     console.warn('[boot] 本地库初始化失败（仅记录类型，不输出内容）', (e as Error).name)
+    logger.warn('boot.db.fail', { name: (e as Error)?.name, msg: errText(e) })
   }
+
+  auth.load()
+  // 真机排障只看这一行：云端地址 + 平台 + 是否已登录（不含 token）
+  logger.info('boot.cloud', {
+    base: cloudBase(), platform: getPlatformName(), appVersion: getAppVersion(), loggedIn: auth.loggedIn,
+  })
+  if (!auth.loggedIn) requireLogin()
+  else void autoSync('launch')
+
+  // token 失效（401）时登录态已清，统一回登录页
+  uni.$on('elr:auth-expired', () => {
+    auth.load()
+    requireLogin()
+  })
+
   if (!credentialsReady()) {
     console.warn('[boot] 未注入凭据，云能力不可用；本地功能仍可用')
   }
@@ -25,13 +63,21 @@ onLaunch(async () => {
 })
 
 onShow(() => {
+  auth.load()
+  if (!auth.loggedIn) {
+    requireLogin()
+  } else {
+    void autoSync('show')
+  }
   // 从后台切回时，若时间被手动调整过，重新检测一次
   void checkClockOffset()
 })
 
-/** App 切到后台（home 键 / 切应用）时立刻停播，避免声音留在后台继续响 */
+/** App 切到后台（home 键 / 切应用）时立刻停播，并尽量把成绩推上云。 */
 onHide(() => {
   playQueue.stop()
+  getDb().flushNow?.()
+  void syncNow('hide')
 })
 </script>
 

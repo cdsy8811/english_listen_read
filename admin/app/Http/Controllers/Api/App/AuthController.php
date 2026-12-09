@@ -10,6 +10,22 @@ class AuthController extends Controller
 {
     public function __construct(private readonly AppAuthService $service) {}
 
+    public function register(Request $request)
+    {
+        $data = $request->validate([
+            'username' => ['required', 'string', 'max:64'],
+            'password' => ['required', 'string', 'min:8', 'max:64'],
+            'nickname' => ['nullable', 'string', 'max:64'],
+            'device_id' => ['required', 'string', 'max:128'],
+            'device_name' => ['nullable', 'string', 'max:128'],
+            'platform' => ['nullable', 'string', 'max:32'],
+            'app_version' => ['nullable', 'string', 'max:32'],
+            'invite_code' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        return $this->success($this->service->register($data, $request), '注册成功');
+    }
+
     public function login(Request $request)
     {
         $data = $request->validate([

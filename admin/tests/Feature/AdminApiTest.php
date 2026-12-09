@@ -47,7 +47,21 @@ class AdminApiTest extends TestCase
         $unit = $this->withHeaders($this->headers)->postJson('/api/admin/library/units', [
             'app_user_id' => $user['id'],
             'title' => 'Unit 1',
-        ])->assertOk()->json('data');
+            'publisher' => '人教版',
+            'grade' => '七年级',
+            'semester' => '上册',
+        ])->assertOk()
+            ->assertJsonPath('data.publisher', '人教版')
+            ->assertJsonPath('data.grade', '七年级')
+            ->assertJsonPath('data.semester', '上册')
+            ->json('data');
+
+        $this->withHeaders($this->headers)->putJson('/api/admin/library/units/'.$unit['id'], [
+            'semester' => '下册',
+        ])->assertOk()
+            ->assertJsonPath('data.publisher', '人教版')
+            ->assertJsonPath('data.grade', '七年级')
+            ->assertJsonPath('data.semester', '下册');
 
         $this->withHeaders($this->headers)->postJson('/api/admin/library/units/'.$unit['id'].'/words', [
             'word' => 'apple',
@@ -55,8 +69,14 @@ class AdminApiTest extends TestCase
             'sort' => 1,
         ])->assertOk();
 
-        $this->withHeaders($this->headers)->getJson('/api/admin/library/units')->assertOk()
-            ->assertJsonPath('data.list.0.words_count', 1);
+        $this->withHeaders($this->headers)->getJson('/api/admin/library/units?publisher=人教版&grade=七年级&semester=下册')->assertOk()
+            ->assertJsonPath('data.list.0.words_count', 1)
+            ->assertJsonPath('data.list.0.publisher', '人教版')
+            ->assertJsonPath('data.list.0.grade', '七年级')
+            ->assertJsonPath('data.list.0.semester', '下册');
+
+        $this->withHeaders($this->headers)->getJson('/api/admin/library/units?grade=八年级')->assertOk()
+            ->assertJsonPath('data.total', 0);
 
         $this->withHeaders($this->headers)->getJson('/api/admin/dashboard')->assertOk()
             ->assertJsonPath('data.counts.app_users', 1)
@@ -79,5 +99,36 @@ class AdminApiTest extends TestCase
     {
         $this->withHeaders($this->headers)->deleteJson('/api/admin/system/users/1')
             ->assertStatus(422);
+    }
+
+    public function test_admin_can_manage_textbooks(): void
+    {
+        $book = $this->withHeaders($this->headers)->postJson('/api/admin/textbooks', [
+            'stage' => 'junior',
+            'grade' => 7,
+            'publisher' => '人教版',
+            'title' => '人教版 七年级上册',
+            'semester' => '上册',
+            'sort' => 1,
+            'enabled' => 1,
+        ])->assertOk()
+            ->assertJsonPath('data.stage_label', '初中')
+            ->assertJsonPath('data.grade_label', '七年级')
+            ->assertJsonPath('data.enabled', 1)
+            ->json('data');
+
+        $this->withHeaders($this->headers)->getJson('/api/admin/textbooks?stage=junior&grade=7')->assertOk()
+            ->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.list.0.title', '人教版 七年级上册');
+
+        $this->withHeaders($this->headers)->putJson('/api/admin/textbooks/'.$book['id'], [
+            'enabled' => 0,
+            'semester' => '下册',
+        ])->assertOk()
+            ->assertJsonPath('data.enabled', 0)
+            ->assertJsonPath('data.semester', '下册');
+
+        $this->withHeaders($this->headers)->deleteJson('/api/admin/textbooks/'.$book['id'])->assertOk();
+        $this->assertDatabaseMissing('textbooks', ['id' => $book['id'], 'deleted_at' => null]);
     }
 }

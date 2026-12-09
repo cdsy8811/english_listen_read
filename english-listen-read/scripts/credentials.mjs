@@ -27,15 +27,24 @@ export const SECRET_KEYS = [
   'XFYUN_API_KEY',
   'XFYUN_API_SECRET',
 ]
+/** 自建 Sherpa 语音服务的 Token：单独判定就绪，缺它不影响讯飞云能力。 */
+export const SHERPA_SECRET_KEYS = ['SHERPA_TOKEN']
+/**
+ * 可选的本机联调凭据：登录页测试账号预填。
+ * 缺失 / 留空都不影响 CREDENTIALS_READY，只是登录页不再预填。
+ */
+export const OPTIONAL_SECRET_KEYS = ['TEST_ACCOUNT_USER', 'TEST_ACCOUNT_PASSWORD']
 export const PUBLIC_KEYS = [
   'XFYUN_MAAS_BASE_URL',
   'XFYUN_MAAS_MODEL',
-  'XFYUN_IAT_WSS',
-  'XFYUN_TTS_WSS',
-  'XFYUN_TTS_VCN_ZH',
-  'XFYUN_TTS_VCN_EN',
   'XFYUN_OCR_URL',
   'XFYUN_OCR_SIGN_HOST',
+  'SHERPA_BASE_URL',
+  'SHERPA_TTS_VOICE_ZH',
+  'SHERPA_TTS_VOICE_US',
+  'SHERPA_TTS_VOICE_UK',
+  // 云端后端公开地址（不是密钥），App 登录 / 同步使用
+  'CLOUD_BASE_URL',
 ]
 
 /** 解析 KEY=VALUE，忽略注释与空行；值可含 = 号，去掉成对引号。 */
@@ -107,6 +116,12 @@ export function buildEnvLocal({ withCredentials = true, previous = {} } = {}) {
   }
   pick('XFYUN_TTS_VCN_ZH', 'x5_lingxiaoxuan_flow')
   pick('XFYUN_TTS_VCN_EN', 'x5_EnUs_Lila_flow')
+  pick('SHERPA_BASE_URL', 'https://www.gxbgsx.com/sherpa')
+  // 自建服务的 Token 只在本机 .env.local 维护；重新生成时保留，避免被模板清空
+  pick('SHERPA_TOKEN', 'REPLACE_ME')
+  // 英文音色是人工标定项，重新生成时保留已有取值
+  pick('SHERPA_TTS_VOICE_US', 'af_bella')
+  pick('SHERPA_TTS_VOICE_UK', 'bf_emma')
   if (withCredentials) Object.assign(values, readCredentialsFromDoc())
   const lines = [
     '# 由 npm run prepare:env 自动生成；含真实凭据，已被 .gitignore 排除。',
@@ -164,9 +179,10 @@ const GENERATED_HEADER = `/* 自动生成，请勿编辑、请勿提交。本文
 /** 生成 credentials.ts 源码；不向任何日志输出密钥值。 */
 export function renderGenerated(env) {
   const missing = SECRET_KEYS.filter((k) => !env[k] || /REPLACE_?ME|^\s*$/.test(env[k]))
+  const sherpaMissing = SHERPA_SECRET_KEYS.filter((k) => !env[k] || /REPLACE_?ME|^\s*$/.test(env[k]))
   const seed = 0x5f3a7c91
   const packs = {}
-  for (const k of SECRET_KEYS) packs[k] = shard(env[k] || '', seed + k.length * 7919)
+  for (const k of [...SECRET_KEYS, ...SHERPA_SECRET_KEYS, ...OPTIONAL_SECRET_KEYS]) packs[k] = shard(env[k] || '', seed + k.length * 7919)
   const pub = {}
   for (const k of PUBLIC_KEYS) pub[k] = env[k] || ''
 
@@ -177,6 +193,9 @@ const SEED = ${seed};
 export const PUBLIC_CONFIG: Record<string, string> = ${JSON.stringify(pub, null, 2)};
 export const CREDENTIALS_READY = ${missing.length === 0 ? 'true' : 'false'};
 export const MISSING_KEYS: string[] = ${JSON.stringify(missing)};
+// 自建 Sherpa 语音服务 Token 的就绪状态与讯飞凭据分开判定
+export const SHERPA_READY = ${sherpaMissing.length === 0 ? 'true' : 'false'};
+export const SHERPA_MISSING_KEYS: string[] = ${JSON.stringify(sherpaMissing)};
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -249,7 +268,7 @@ export function generateCredentials() {
   // 内容没变就不写盘：vite dev 的 buildStart 每轮都会调用这里，
   // 无条件写文件会不断触发 watcher，造成「编译 → 重写 → 再编译」的死循环。
   const prev = fs.existsSync(GENERATED_FILE) ? fs.readFileSync(GENERATED_FILE, 'utf8') : null
-  const missing = SECRET_KEYS.filter((k) => !env[k] || /REPLACE_?ME/.test(env[k]))
+  const missing = [...SECRET_KEYS, ...SHERPA_SECRET_KEYS].filter((k) => !env[k] || /REPLACE_?ME/.test(env[k]))
   if (prev === next) return { ok: true, source: 'unchanged', missing }
   fs.writeFileSync(GENERATED_FILE, next, 'utf8')
   return { ok: true, source: 'generated', missing }

@@ -61,7 +61,7 @@ async function requestViaDevProxy(o: RequestOptions): Promise<UniRequestResult> 
 
 function requestOnce(o: Required<Pick<RequestOptions, 'url' | 'method' | 'timeout'>> & RequestOptions): Promise<UniRequestResult> {
   return new Promise((resolve, reject) => {
-    // #ifdef APP-PLUS
+    // #ifndef H5
     uni.request({
       url: o.url,
       method: o.method,
@@ -76,7 +76,7 @@ function requestOnce(o: Required<Pick<RequestOptions, 'url' | 'method' | 'timeou
       },
     })
     // #endif
-    // #ifndef APP-PLUS
+    // #ifdef H5
     // H5 浏览器预览：讯飞接口不返回 CORS 头，且签名 / 凭据不应出现在浏览器请求里。
     // 开发期改走同源本机代理（vite 中间件里签名），生产构建则直接拒绝、不发请求。
     if (o.route && import.meta.env.DEV) {
@@ -158,7 +158,7 @@ export function openWs(
   },
   timeoutMs = 90000,
 ): WsSession {
-  // #ifndef APP-PLUS
+  // #ifdef H5
   // H5 预览：不建立带签名的 WSS 连接（凭据不进浏览器，也不触发跨域失败）。
   // 立即回调一个不可重试的错误，让上层走输入框 / 静默降级。
   const unsupported: WsSession = { send: () => {}, sendText: () => {}, close: () => {} }

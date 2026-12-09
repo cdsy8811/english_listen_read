@@ -4,6 +4,9 @@
       <el-select
         v-if="item.type === 'select'"
         v-model="queryParams[item.prop]"
+        :filterable="item.filterable ?? item.allowCreate"
+        :allow-create="item.allowCreate"
+        :default-first-option="item.allowCreate"
         :placeholder="item.placeholder || '全部'"
         clearable
         :style="{ width: item.width || '160px' }"

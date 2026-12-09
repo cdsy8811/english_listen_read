@@ -43,6 +43,8 @@ function h5CredentialGuardPlugin() {
           'export const CREDENTIALS_READY = false',
           'export const MISSING_KEYS = ["__H5_PREVIEW__"]',
           'export const PUBLIC_CONFIG = {}',
+          'export const SHERPA_READY = false',
+          'export const SHERPA_MISSING_KEYS = ["__H5_PREVIEW__"]',
           'export function reveal() { return "" }',
         ].join('\n')
       }
@@ -84,54 +86,25 @@ async function readRequestBody(req: IncomingMessage): Promise<string> {
   })
 }
 
-/**
- * H5 预览用的超拟人合成转发：Node 侧建 WSS、按 seq 收帧、返回 base64 mp3。
- * 只给 `npm run dev:h5` 用；App 端仍由客户端自己签名直连，产物里没有这段代码。
- */
-function ttsOverWs(url: string, body: unknown, timeoutMs = 60000): Promise<string> {
+/** 二进制请求体（/asr 的 multipart 不能被转成 utf8 字符串）。 */
+async function readRawBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const frames: Array<{ seq: number; audio: string }> = []
-    let done = false
-    const socket = new WebSocket(url)
-    const timer = setTimeout(() => {
-      try { socket.close() } catch (_) { /* ignore */ }
-      finish(() => reject(new Error('合成超时')))
-    }, timeoutMs)
-    const finish = (fn: () => void) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      fn()
-    }
-    socket.onopen = () => socket.send(JSON.stringify(body))
-    socket.onmessage = (ev: MessageEvent) => {
-      let frame: { header?: { code?: number; message?: string }; payload?: { audio?: { audio?: string; seq?: number; status?: number } } }
-      try { frame = JSON.parse(String(ev.data)) } catch (_) { return }
-      const code = frame.header?.code
-      if (code !== undefined && code !== 0) {
-        finish(() => {
-          try { socket.close() } catch (_) { /* ignore */ }
-          reject(new Error(`合成失败 code=${code} ${frame.header?.message || ''}`))
-        })
-        return
-      }
-      const a = frame.payload?.audio
-      if (a?.audio) frames.push({ seq: Number(a.seq ?? 0), audio: a.audio })
-      if ((a?.status ?? 0) === 2) {
-        finish(() => {
-          try { socket.close() } catch (_) { /* ignore */ }
-          if (!frames.length) { reject(new Error('合成未返回音频')); return }
-          // 逐帧解码再合并：单帧 base64 自带补位，字符串直接拼接会在补位处截断
-          const merged = Buffer.concat([...frames].sort((x, y) => x.seq - y.seq).map((f) => Buffer.from(f.audio, 'base64')))
-          resolve(merged.toString('base64'))
-        })
-      }
-    }
-    socket.onerror = () => finish(() => reject(new Error('合成连接失败')))
-    socket.onclose = () => finish(() => reject(new Error('合成连接提前关闭')))
+    const chunks: Buffer[] = []
+    let size = 0
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > limit) { reject(new Error('请求体过大')); return }
+      chunks.push(c)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', () => reject(new Error('读取请求失败')))
   })
 }
 
+/**
+ * H5 预览用的本机云能力转发：Node 侧持有凭据，浏览器包中不含任何密钥。
+ * 只给 `npm run dev:h5` 用；App 端由客户端自己直连服务。
+ */
 function devCloudProxyPlugin(): Plugin {
   return {
     name: 'elr-dev-cloud-proxy',
@@ -140,6 +113,53 @@ function devCloudProxyPlugin(): Plugin {
     configureServer(server: ViteDevServer) {
       const env = readDevEnv()
       const ready = !!(env.XFYUN_APPID && env.XFYUN_API_KEY && env.XFYUN_API_SECRET && env.XFYUN_MAAS_API_KEY && env.XFYUN_OCR_URL)
+
+      /**
+       * 自建 Sherpa 语音服务（仅 dev 预览）：浏览器不带 Token，转发时由 Node 补 Authorization。
+       * 只支持 REST（health / voices / tts / asr）；WS 流式识别请在 APK 真机测。
+       */
+      server.middlewares.use('/__dev/sherpa', (req: IncomingMessage, res: ServerResponse) => {
+        const path = String(req.url || '/').replace(/\?.*$/, '') || '/'
+        const target = `${(env.SHERPA_BASE_URL || 'https://www.gxbgsx.com/sherpa').replace(/\/+$/, '')}${path}`
+        const t0 = Date.now()
+        void (async () => {
+          if (!env.SHERPA_TOKEN) {
+            res.statusCode = 503
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify({ error: { message: '本机 .env.local 缺少 SHERPA_TOKEN' } }))
+            return
+          }
+          const body = req.method === 'GET' || req.method === 'HEAD'
+            ? Buffer.alloc(0)
+            : await readRawBody(req, 30 * 1024 * 1024)
+          const headers: Record<string, string> = {
+            authorization: String(req.headers.authorization || `Bearer ${env.SHERPA_TOKEN}`),
+          }
+          if (req.headers['content-type']) headers['content-type'] = String(req.headers['content-type'])
+          const payload = body.length
+            ? new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer)
+            : undefined
+          const r = await fetch(target, {
+            method: req.method,
+            headers,
+            body: payload,
+            signal: AbortSignal.timeout(path === '/tts' ? 30000 : 60000),
+          })
+          const bytes = Buffer.from(await r.arrayBuffer())
+          res.statusCode = r.status
+          for (const h of ['content-type', 'x-duration', 'x-sample-rate', 'x-rtf', 'x-cache']) {
+            const v = r.headers.get(h)
+            if (v) res.setHeader(h, v)
+          }
+          console.log(`[dev-sherpa] ${req.method} ${path} → ${r.status} (${Date.now() - t0}ms)`)
+          res.end(bytes)
+        })().catch((e: Error) => {
+          console.log(`[dev-sherpa] ${req.method} ${path} → 502`)
+          res.statusCode = 502
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: { message: `本机语音代理失败：${e.message}` } }))
+        })
+      })
 
       server.middlewares.use('/__dev/xfyun', (req: IncomingMessage, res: ServerResponse) => {
         const route = String(req.url || '').replace(/\?.*$/, '').replace(/^\//, '')
@@ -196,44 +216,8 @@ function devCloudProxyPlugin(): Plugin {
           }
 
           if (route === 'tts') {
-            const text = String(body.text || '')
-            if (!text.trim()) { fail(400, '缺少待合成文本'); return }
-            const lang = body.lang === 'en' ? 'en' : 'zh'
-            const vcn = lang === 'en' ? env.XFYUN_TTS_VCN_EN : env.XFYUN_TTS_VCN_ZH
-            if (!vcn) { fail(503, '本机缺少对应语种的发音人配置'); return }
-            const mult = Math.min(2, Math.max(0.5, Number(body.speed) || 1))
-            const volume = Math.min(100, Math.max(0, Number(body.volume ?? 100)))
-            const parts = splitEndpoint(env.XFYUN_TTS_WSS)
-            const q = buildAuthQuery({
-              path: parts.path,
-              method: 'GET',
-              signHost: parts.host,
-              apiKey: env.XFYUN_API_KEY,
-              apiSecret: env.XFYUN_API_SECRET,
-            })
-            const wsUrl = `${parts.scheme === 'https' ? 'wss' : 'ws'}://${parts.host}${parts.path}?${q}`
-            const audio = await ttsOverWs(wsUrl, {
-              header: { app_id: env.XFYUN_APPID, status: 2 },
-              parameter: {
-                tts: {
-                  vcn,
-                  speed: Math.round(mult * 50),
-                  volume: Math.round(volume),
-                  pitch: 50,
-                  audio: { encoding: 'lame', sample_rate: 16000, channels: 1, bit_depth: 16 },
-                },
-              },
-              payload: {
-                text: {
-                  encoding: 'utf8', compress: 'raw', format: 'plain', status: 2, seq: 0,
-                  text: Buffer.from(text, 'utf8').toString('base64'),
-                },
-              },
-            })
-            console.log('[dev-proxy] tts → 200')
-            res.statusCode = 200
-            res.setHeader('Content-Type', 'application/json; charset=utf-8')
-            res.end(JSON.stringify({ header: { code: 0 }, audio, format: 'mp3' }))
+            // 2026-12-09 起主朗读改走自建 Sherpa（/__dev/sherpa/tts），本代理不再合成
+            fail(410, '讯飞合成已下线，请改用自建语音服务；H5 预览的 Sherpa 代理见 /__dev/sherpa')
             return
           }
 
@@ -258,6 +242,15 @@ export default defineConfig({
   ],
   server: {
     port: 5153,
+    // H5 开发预览把云端 API 代理到同源，避免浏览器 CORS；APK 直连 CLOUD_BASE_URL。
+    proxy: {
+      '/__dev/cloud': {
+        target: 'https://en.hcplus.cn',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (p: string) => p.replace(/^\/__dev\/cloud/, '/api/v1'),
+      },
+    },
   },
   // 本地工程目录；envPrefix 不匹配任何 XFYUN_*，Vite 不会把 .env.local 内联进产物
   envDir: __dirname,

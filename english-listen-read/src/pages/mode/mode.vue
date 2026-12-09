@@ -200,6 +200,9 @@ async function playWord(w: Word) {
     await playQueue.playSegments([{ text: w.word, lang: 'en', label: '英文' }], {
       speed: settings.data.speed,
       volume: settings.data.volume,
+      accent: settings.data.accent,
+      voiceEn: settings.data.voiceEn,
+      voiceZh: settings.data.voiceZh,
     })
   } finally {
     if (token === playToken) playingId.value = ''

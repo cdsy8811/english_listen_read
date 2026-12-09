@@ -67,6 +67,18 @@ export const DDL: string[] = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_read_record ON read_record(article_id, created_at)`,
+  // 云同步元信息：cursor / 最近同步时间 / 本机数据归属账号
+  `CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  // 待推送队列：业务写成功即入队，有网时批量 push；同一条只保留最后一次
+  `CREATE TABLE IF NOT EXISTS sync_outbox (
+    entity TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL DEFAULT 'upsert',
+    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (entity, id)
+  )`,
+  // 删除墓碑：本地删除后保留到服务端确认，避免下次 pull 把记录拉回来
+  `CREATE TABLE IF NOT EXISTS sync_tombstone (
+    entity TEXT NOT NULL, id TEXT NOT NULL, deleted_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (entity, id)
+  )`,
 ]
 
 const DB_NAME = 'english-listen-read'
@@ -77,6 +89,8 @@ export interface DbAdapter {
   all<T>(sql: string, params?: unknown[]): Promise<T[]>
   /** 批量写入走事务，避免半截数据 */
   tx(statements: Array<{ sql: string; params?: unknown[] }>): Promise<void>
+  /** 立即落盘（内存降级库有防抖，切后台 / 同步结束时调一次）；SQLite 无此需求 */
+  flushNow?(): void
   readonly kind: 'sqlite' | 'memory'
 }
 
@@ -93,18 +107,22 @@ interface Snapshot {
   read_article: Record<string, unknown>[]
   read_record: Record<string, unknown>[]
   study_session: Record<string, unknown>[]
+  sync_meta: Record<string, unknown>[]
+  sync_outbox: Record<string, unknown>[]
+  sync_tombstone: Record<string, unknown>[]
 }
 
 const TABLES: (keyof Snapshot)[] = [
   'unit', 'word', 'practice_record', 'settings', 'media_cache', 'dict_cache', 'dict_history',
   'gloss_cache', 'read_article', 'read_record', 'study_session',
+  'sync_meta', 'sync_outbox', 'sync_tombstone',
 ]
 
 function emptySnapshot(): Snapshot {
   return {
     unit: [], word: [], practice_record: [], settings: [], media_cache: [],
     dict_cache: [], dict_history: [], gloss_cache: [], read_article: [], read_record: [],
-    study_session: [],
+    study_session: [], sync_meta: [], sync_outbox: [], sync_tombstone: [],
   }
 }
 
@@ -115,6 +133,10 @@ function samePrimary(table: string, a: Record<string, unknown>, b: Record<string
     return a.text_hash === b.text_hash && a.lang === b.lang && a.vcn === b.vcn
       && Number(a.speed) === Number(b.speed)
   }
+  if (table === 'sync_meta') return a.key === b.key
+  if (table === 'sync_outbox' || table === 'sync_tombstone') {
+    return a.entity === b.entity && a.id === b.id
+  }
   return a.id !== undefined && a.id === b.id
 }
 
@@ -122,6 +144,7 @@ class MemoryDb implements DbAdapter {
   readonly kind = 'memory' as const
   private data: Snapshot = emptySnapshot()
   private persist?: (s: Snapshot) => void
+  private flushTimer: ReturnType<typeof setTimeout> | null = null
   constructor(persist?: (s: Snapshot) => void, initial?: Partial<Snapshot>) {
     this.persist = persist
     // H5 预览会把快照存进 localStorage；旧版本快照可能缺后续新增的表
@@ -134,7 +157,22 @@ class MemoryDb implements DbAdapter {
     if (!TABLES.includes(t)) throw new Error('不支持的表: ' + t)
     return t
   }
-  private flush() { this.persist?.(this.data) }
+  /**
+   * 防抖落盘：每条 SQL 都写一次全量快照，在鸿蒙 / H5 上等于每次写入都序列化整库
+   * （2026-11-24 实测单条 40–60ms，全量同步 840 条要几分钟）。合并到 300ms 一次，
+   * 关键节点（切后台、同步结束）用 flushNow() 立即落盘。
+   */
+  private flush() {
+    if (!this.persist || this.flushTimer !== null) return
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null
+      this.persist?.(this.data)
+    }, 300)
+  }
+  flushNow(): void {
+    if (this.flushTimer !== null) { clearTimeout(this.flushTimer); this.flushTimer = null }
+    this.persist?.(this.data)
+  }
   async exec(sql: string, params: unknown[] = []): Promise<void> {
     const head = sql.trim().slice(0, 12).toUpperCase()
     if (head.startsWith('CREATE')) return
@@ -355,18 +393,27 @@ function sqlInfo(sql: string): { op: string; table: string } {
   return { op, table: m ? m[1] : '-' }
 }
 
+/** 逐条 SQL 日志默认关闭：全量同步一次会刷几千行，排障时再开。 */
+let sqlLogEnabled = false
+
+/** 打开/关闭逐条 SQL 日志（设置页排障或复现问题时用）。 */
+export function setSqlLog(on: boolean): void {
+  sqlLogEnabled = on
+}
+
 /** 日志装饰器：所有 SQL 统一记录「动词 / 表 / 参数个数 / 行数 / 耗时」，不记录参数值。 */
 class LoggedDb implements DbAdapter {
   private readonly inner: DbAdapter
   constructor(inner: DbAdapter) { this.inner = inner }
   get kind() { return this.inner.kind }
+  flushNow() { this.inner.flushNow?.() }
 
   async exec(sql: string, params: unknown[] = []): Promise<void> {
     const t0 = Date.now()
     const { op, table } = sqlInfo(sql)
     try {
       await this.inner.exec(sql, params)
-      logger.debug('db.exec', { db: this.kind, op, table, params: params.length, ms: Date.now() - t0 })
+      if (sqlLogEnabled) logger.debug('db.exec', { db: this.kind, op, table, params: params.length, ms: Date.now() - t0 })
     } catch (e) {
       logger.error('db.exec.fail', {
         db: this.kind, op, table, params: params.length, ms: Date.now() - t0, msg: errText(e),
@@ -380,9 +427,11 @@ class LoggedDb implements DbAdapter {
     const { op, table } = sqlInfo(sql)
     try {
       const rows = await this.inner.all<T>(sql, params)
-      logger.debug('db.select', {
-        db: this.kind, op, table, params: params.length, rows: rows.length, ms: Date.now() - t0,
-      })
+      if (sqlLogEnabled) {
+        logger.debug('db.select', {
+          db: this.kind, op, table, params: params.length, rows: rows.length, ms: Date.now() - t0,
+        })
+      }
       return rows
     } catch (e) {
       logger.error('db.select.fail', {
@@ -400,7 +449,7 @@ class LoggedDb implements DbAdapter {
     const params = statements.reduce((n, s) => n + (s.params?.length || 0), 0)
     try {
       await this.inner.tx(statements)
-      logger.debug('db.tx', { db: this.kind, stmts: statements.length, ops, tables, params, ms: Date.now() - t0 })
+      if (sqlLogEnabled) logger.debug('db.tx', { db: this.kind, stmts: statements.length, ops, tables, params, ms: Date.now() - t0 })
     } catch (e) {
       logger.error('db.tx.fail', {
         db: this.kind, stmts: statements.length, ops, tables, params, ms: Date.now() - t0, msg: errText(e),
@@ -483,4 +532,17 @@ async function migrate(db: DbAdapter): Promise<void> {
 export async function clearAllData(): Promise<void> {
   const db = getDb()
   await db.tx(TABLES.map((t) => ({ sql: `DELETE FROM ${t}` })))
+}
+
+/**
+ * 退出登录 / 切换账号时清空「属于账号」的数据。
+ * 音频与词典缓存按内容索引、不含账号信息，保留可复用；词典历史也保留。
+ */
+export async function clearUserData(): Promise<void> {
+  const db = getDb()
+  const tables = [
+    'unit', 'word', 'practice_record', 'settings', 'read_article', 'read_record',
+    'study_session', 'sync_meta', 'sync_outbox', 'sync_tombstone',
+  ]
+  await db.tx(tables.map((t) => ({ sql: `DELETE FROM ${t}` })))
 }

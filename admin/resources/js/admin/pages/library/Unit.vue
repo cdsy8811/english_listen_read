@@ -9,7 +9,7 @@
       </template>
     </BaseCrud>
 
-    <el-drawer v-model="drawerVisible" :title="`词条 · ${currentUnit?.title || ''}`" size="760px" destroy-on-close>
+    <el-drawer v-model="drawerVisible" :title="drawerTitle" size="760px" destroy-on-close>
       <div class="toolbar">
         <div class="toolbar-left">
           <el-input v-model="wordKeyword" placeholder="搜索单词 / 释义" clearable style="width: 220px" @keyup.enter="loadWords" @clear="loadWords" />
@@ -54,14 +54,25 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import BaseCrud from '@admin/components/BaseCrud/index.vue';
 import CrudDialog from '@admin/components/BaseCrud/CrudDialog.vue';
 import request from '@admin/utils/request';
-import { useUserStore } from '@admin/stores/user';
 
-const store = useUserStore();
+// 教材信息预设：可按需在弹窗里直接输入新值（下拉允许自定义），无需改代码。
+const toOptions = (values) => values.map((value) => ({ label: value, value }));
+
+const publisherOptions = toOptions([
+  '人教版', '外研版', '译林版', '北师大版', '冀教版', '湘少版', '沪教牛津版',
+  '闽教版', '教科版', '仁爱版', '鲁科版', '陕旅版', '重大版', '川教版', '广州版', '深圳版',
+]);
+const gradeOptions = toOptions([
+  '一年级', '二年级', '三年级', '四年级', '五年级', '六年级',
+  '七年级', '八年级', '九年级', '高一', '高二', '高三',
+]);
+const semesterOptions = toOptions(['上册', '下册', '全一册']);
+
 const crudRef = ref();
 const appUsers = ref([]);
 
@@ -69,7 +80,7 @@ const config = reactive({
   api: '/library/units',
   createTitle: '新增词库单元',
   editTitle: '编辑词库单元',
-  dialogWidth: '620px',
+  dialogWidth: '680px',
   actionWidth: 220,
   permissions: {
     add: 'library:add',
@@ -84,10 +95,31 @@ const config = reactive({
       width: '180px',
       options: [],
     },
+    { prop: 'publisher', label: '出版社', type: 'select', width: '140px', options: publisherOptions, allowCreate: true },
+    { prop: 'grade', label: '年级', type: 'select', width: '120px', options: gradeOptions, allowCreate: true },
+    { prop: 'semester', label: '上下册', type: 'select', width: '110px', options: semesterOptions, allowCreate: true },
     { prop: 'keyword', label: '单元名', width: '200px' },
   ],
   columns: [
     { prop: 'title', label: '单元名称', minWidth: 180 },
+    {
+      prop: 'publisher',
+      label: '出版社',
+      minWidth: 110,
+      formatter: (row) => row.publisher || '-',
+    },
+    {
+      prop: 'grade',
+      label: '年级',
+      width: 90,
+      formatter: (row) => row.grade || '-',
+    },
+    {
+      prop: 'semester',
+      label: '上下册',
+      width: 90,
+      formatter: (row) => row.semester || '-',
+    },
     {
       prop: 'app_user',
       label: '账号',
@@ -107,7 +139,34 @@ const config = reactive({
       hint: '创建后归属账号不可迁移',
     },
     { prop: 'title', label: '单元名称', span: 12 },
-    { prop: 'source_img', label: '来源图片', span: 24, hint: '可留空；仅记录本地来源标识' },
+    {
+      prop: 'publisher',
+      label: '出版社',
+      type: 'select',
+      span: 12,
+      options: publisherOptions,
+      allowCreate: true,
+      placeholder: '选择或输入出版社 / 教材版本',
+    },
+    {
+      prop: 'grade',
+      label: '年级',
+      type: 'select',
+      span: 12,
+      options: gradeOptions,
+      allowCreate: true,
+      placeholder: '选择或输入年级',
+    },
+    {
+      prop: 'semester',
+      label: '上下册',
+      type: 'select',
+      span: 12,
+      options: semesterOptions,
+      allowCreate: true,
+      placeholder: '选择或输入上下册',
+    },
+    { prop: 'source_img', label: '来源图片', span: 12, hint: '可留空；仅记录本地来源标识' },
   ],
   rules: {
     app_user_id: [{ required: true, message: '请选择账号', trigger: 'change' }],
@@ -117,6 +176,12 @@ const config = reactive({
 
 const drawerVisible = ref(false);
 const currentUnit = ref(null);
+const drawerTitle = computed(() => {
+  const unit = currentUnit.value;
+  if (!unit) return '词条';
+  const meta = [unit.publisher, unit.grade, unit.semester].filter(Boolean).join(' · ');
+  return meta ? `词条 · ${meta} · ${unit.title}` : `词条 · ${unit.title}`;
+});
 const words = ref([]);
 const wordKeyword = ref('');
 const wordLoading = ref(false);

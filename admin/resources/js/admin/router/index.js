@@ -17,6 +17,7 @@ const routes = [
             { path: 'app-users', name: 'AppUsers', component: () => import('@admin/pages/app-user/Index.vue'), meta: { title: 'App 用户' } },
             { path: 'app-users/:id', name: 'AppUserDetail', component: () => import('@admin/pages/app-user/Detail.vue'), meta: { title: '用户详情' } },
             { path: 'library', name: 'Library', component: () => import('@admin/pages/library/Unit.vue'), meta: { title: '词库' } },
+            { path: 'textbooks', name: 'Textbooks', component: () => import('@admin/pages/textbook/Index.vue'), meta: { title: '课本' } },
             { path: 'read', name: 'ReadArticles', component: () => import('@admin/pages/read/Article.vue'), meta: { title: '跟读' } },
             { path: 'practice-records', name: 'PracticeRecords', component: () => import('@admin/pages/practice/Record.vue'), meta: { title: '练习记录' } },
             { path: 'study-sessions', name: 'StudySessions', component: () => import('@admin/pages/study/Session.vue'), meta: { title: '学习统计' } },

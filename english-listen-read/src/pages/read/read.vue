@@ -1,5 +1,7 @@
 <template>
   <view class="page read-page">
+    <TextbookHeader :book="currentBook" />
+
     <!-- 文章列表 -->
     <view class="section-head">
       <text class="section-title">我的跟读</text>
@@ -58,15 +60,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import TextbookHeader from '@/components/TextbookHeader.vue'
 import {
   deleteArticle, listArticleSummaries, renameArticle,
   type ReadArticleSummary,
 } from '@/services/storage'
+import { getCurrentTextbook, type Textbook } from '@/services/textbook'
 import { countWords } from '@/services/passage'
 import { errText, logger } from '@/utils/log'
 import { ensurePrivacyNotice } from '@/utils/privacy'
 
 const articles = ref<ReadArticleSummary[]>([])
+const currentBook = ref<Textbook | null>(null)
 /** 顶部筛选：标题或任一英文句子命中关键字即保留，不区分大小写 */
 const keyword = ref('')
 
@@ -109,10 +114,12 @@ async function refresh() {
 
 onShow(async () => {
   void ensurePrivacyNotice()
+  currentBook.value = getCurrentTextbook()
   await refresh()
 })
 
 onPullDownRefresh(async () => {
+  currentBook.value = getCurrentTextbook()
   await refresh()
   uni.stopPullDownRefresh()
 })

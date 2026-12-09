@@ -36,6 +36,15 @@ class RbacSeeder extends Seeder
                 ],
             ],
             [
+                'code' => 'textbook', 'name' => '课本', 'type' => 'menu',
+                'path' => '/textbooks', 'icon' => 'Notebook', 'component_path' => 'textbook/Index', 'sort' => 25,
+                'children' => [
+                    ['code' => 'textbook:add', 'name' => '新增课本'],
+                    ['code' => 'textbook:edit', 'name' => '编辑课本'],
+                    ['code' => 'textbook:remove', 'name' => '删除课本'],
+                ],
+            ],
+            [
                 'code' => 'read', 'name' => '跟读', 'type' => 'menu',
                 'path' => '/read', 'icon' => 'Reading', 'component_path' => 'read/Article', 'sort' => 30,
                 'children' => [
@@ -89,7 +98,7 @@ class RbacSeeder extends Seeder
             ['name' => '运营', 'description' => '只读运营数据', 'status' => 1]
         );
         $operatorCodes = [
-            'dashboard', 'app_user', 'library', 'read', 'practice_record',
+            'dashboard', 'app_user', 'library', 'textbook', 'read', 'practice_record',
             'study_session', 'ai', 'ai:call_log', 'ai:tts_cache',
         ];
         $operator->permissions()->sync(

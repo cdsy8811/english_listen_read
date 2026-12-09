@@ -188,7 +188,13 @@ function handleSort(payload) {
 function resetFormData() {
   Object.keys(formData).forEach((key) => delete formData[key]);
   (props.config.form || []).forEach((item) => {
-    formData[item.prop] = item.type === 'switch' ? 0 : item.type === 'number' ? 0 : '';
+    if (item.type === 'switch') {
+      formData[item.prop] = item.default ?? 0;
+    } else if (item.type === 'number') {
+      formData[item.prop] = item.default ?? 0;
+    } else {
+      formData[item.prop] = item.default ?? '';
+    }
   });
 }
 

@@ -165,6 +165,7 @@ import {
 import { lookupGlosses } from '@/services/dictionary'
 import { translateSentences } from '@/services/passage-translate'
 import { cloudAvailable } from '@/api/runtime-config'
+import { autoSync } from '@/services/sync'
 import { countWords } from '@/services/passage'
 import { errText, logger } from '@/utils/log'
 import type { PassageEval, ReadArticle } from '@/services/types'
@@ -340,6 +341,7 @@ async function saveReadSession() {
       avg_score: readScores.length ? Math.round(sum / readScores.length) : 0,
       created_at: Date.now(),
     })
+    void autoSync('read')
   } catch (e) {
     logger.warn('page.read.session.fail', { msg: errText(e) })
   }
@@ -436,6 +438,8 @@ const speakOpts = () => ({
   speed: settings.data.speed,
   volume: settings.data.volume,
   accent: settings.data.accent,
+  voiceEn: settings.data.voiceEn,
+  voiceZh: settings.data.voiceZh,
 })
 
 async function playWhole() {
@@ -691,7 +695,7 @@ async function onRecorded(clip: { base64: string; path: string }) {
     sentence: si, kb: Math.round(clip.base64.length / 1024), hasFile: !!clip.path,
   })
   try {
-    const text = await transcribe(clip.base64, 'en')
+    const text = await transcribe(clip.base64, 'en', clip.path)
     logger.info('page.read.transcribe.ok', { chars: text.length })
     const result = await evaluatePassage(sentence, text)
     lastEval.value = result

@@ -158,6 +158,7 @@ import { PlayQueue, buildReadSegments, buildPromptSegment, transcribe, evaluate,
 import { localEvaluate } from '@/services/evaluator'
 import { createAdvanceController } from '@/services/advance'
 import { StateMachine, type PracticeState } from '@/services/progress'
+import { autoSync } from '@/services/sync'
 import { ensurePermission } from '@/utils/permission'
 import { clearLogHistory, errText, logHistory, logger } from '@/utils/log'
 import { shuffle } from '@/utils/random'
@@ -304,6 +305,7 @@ async function saveSession() {
       avg_score: sessionAttempts ? Math.round(sessionScoreSum / sessionAttempts) : 0,
       created_at: Date.now(),
     })
+    void autoSync('practice')
   } catch (e) {
     logger.warn('page.session.fail', { msg: errText(e) })
   }
@@ -431,6 +433,9 @@ async function startPlay(token: number) {
   await queue.playSegments(segments, {
     speed: settings.data.speed,
     volume: settings.data.volume,
+    accent: settings.data.accent,
+    voiceEn: settings.data.voiceEn,
+    voiceZh: settings.data.voiceZh,
     onSegStart: (seg) => { playingLabel.value = `${seg.label}：${seg.text}` },
   })
   if (token !== runToken || queue.isCancelled) return
@@ -487,7 +492,7 @@ async function onRecorded(clip: { base64: string; path: string }) {
   playingLabel.value = '正在转写与评价…'
   try {
     const lang = mode.value === '2.2' ? 'en' : 'zh'
-    const text = await transcribe(clip.base64, lang)
+    const text = await transcribe(clip.base64, lang, clip.path)
     logger.info('page.transcribe.ok', { lang, chars: text.length })
     asrHint.value = text
     await judge(text, 'record')
@@ -569,6 +574,9 @@ async function playExpectedClip() {
     await queue.playSegments([{ text, lang, label: lang === 'en' ? '英文' : '中文' }], {
       speed: settings.data.speed,
       volume: settings.data.volume,
+      accent: settings.data.accent,
+      voiceEn: settings.data.voiceEn,
+      voiceZh: settings.data.voiceZh,
     })
   } catch (e) {
     logger.warn('page.clip.expected.fail', { msg: errText(e) })

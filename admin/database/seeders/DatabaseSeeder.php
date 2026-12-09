@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             RbacSeeder::class,
             AdminUserSeeder::class,
             SystemConfigSeeder::class,
+            TextbookSeeder::class,
             DemoSeeder::class,
         ]);
     }

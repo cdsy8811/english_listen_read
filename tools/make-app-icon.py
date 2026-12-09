@@ -134,10 +134,13 @@ def brand_mark(size: int = 512) -> Image.Image:
     return canvas.resize((size, size), Image.LANCZOS)
 
 
-def save(img: Image.Image, path: str) -> None:
+def save(img: Image.Image, path: str, opaque: bool = False) -> None:
+    """opaque=True 输出无 alpha 的 RGB：App Store 的 1024 图标带 alpha 会被拒。"""
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if opaque and img.mode != "RGB":
+        img = img.convert("RGB")
     img.save(path, optimize=True)
-    print("wrote", os.path.relpath(path, BASE_DIR), img.size)
+    print("wrote", os.path.relpath(path, BASE_DIR), img.size, img.mode)
 
 
 def main() -> None:
@@ -154,9 +157,10 @@ def main() -> None:
     save(compose(432, mark_scale=0.86, bg=False, pad=0.02), os.path.join(OUT, "adaptive", "foreground-432.png"))
     save(gradient(432), os.path.join(OUT, "adaptive", "background-432.png"))
 
+    # 这一组同时给 iOS 用：苹果要求图标无 alpha 通道，统一存 RGB
     sizes = (20, 29, 40, 48, 58, 60, 72, 76, 80, 87, 96, 120, 144, 152, 167, 180, 192, 1024)
     for s in sizes:
-        save(compose(s), os.path.join(ICON_OUT, f"{s}x{s}.png"))
+        save(compose(s), os.path.join(ICON_OUT, f"{s}x{s}.png"), opaque=True)
 
     save(brand_mark(), os.path.join(BRAND_OUT, "mark.png"))
 

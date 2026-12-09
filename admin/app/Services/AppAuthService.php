@@ -6,12 +6,74 @@ use App\Models\AppDevice;
 use App\Models\AppUser;
 use App\Models\LoginLog;
 use App\Models\SystemConfig;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AppAuthService extends BaseService
 {
+    /**
+     * App 自助注册：注册成功后直接签发 token，客户端无需再登录一次。
+     * 账号规则与后台创建保持一致；软删除账号仍占用用户名，避免重名复活。
+     */
+    public function register(array $data, Request $request): array
+    {
+        $config = (array) config('app.app_register', []);
+        if (! (bool) ($config['enabled'] ?? true)) {
+            throw ValidationException::withMessages(['username' => ['注册暂未开放']]);
+        }
+
+        $inviteCode = (string) ($config['invite_code'] ?? '');
+        if ($inviteCode !== '' && ! hash_equals($inviteCode, (string) ($data['invite_code'] ?? ''))) {
+            throw ValidationException::withMessages(['invite_code' => ['邀请码不正确']]);
+        }
+
+        $username = trim((string) ($data['username'] ?? ''));
+        if ($username === '' || ! preg_match('/^[A-Za-z0-9_.-]{2,64}$/', $username)) {
+            throw ValidationException::withMessages([
+                'username' => ['账号须为 2-64 位字母、数字、下划线、点或短横线'],
+            ]);
+        }
+
+        if (AppUser::withTrashed()->where('username', $username)->exists()) {
+            throw ValidationException::withMessages(['username' => ['该账号已存在']]);
+        }
+
+        $nickname = mb_substr(trim((string) ($data['nickname'] ?? '')), 0, 64);
+
+        try {
+            $user = AppUser::create([
+                'uuid' => 'au_'.Str::lower((string) Str::ulid()),
+                'username' => $username,
+                'nickname' => $nickname !== '' ? $nickname : $username,
+                'password' => Hash::make((string) $data['password']),
+                'status' => 1,
+                'next_sync_seq' => 1,
+            ]);
+        } catch (QueryException $e) {
+            // 并发注册同名账号时唯一索引兜底。
+            if ((int) $e->getCode() === 23000) {
+                throw ValidationException::withMessages(['username' => ['该账号已存在']]);
+            }
+            throw $e;
+        }
+
+        $result = $this->login([
+            'username' => $user->username,
+            'password' => (string) $data['password'],
+            'device_id' => (string) $data['device_id'],
+            'device_name' => (string) ($data['device_name'] ?? ''),
+            'platform' => (string) ($data['platform'] ?? ''),
+            'app_version' => (string) ($data['app_version'] ?? ''),
+        ], $request);
+
+        $result['registered'] = true;
+
+        return $result;
+    }
+
     public function login(array $data, Request $request): array
     {
         $username = trim((string) $data['username']);

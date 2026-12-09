@@ -13,8 +13,6 @@ import { createAdvanceController } from '../src/services/advance.ts'
 import { StateMachine, canTransition } from '../src/services/progress.ts'
 import { localEvaluate, meaningCoverage, normalizeEn } from '../src/services/evaluator.ts'
 import { buildReadSegments, buildPromptSegment } from '../src/services/player.ts'
-import { speedToXf, mergeFrames, preferNativeVoice } from '../src/api/xfyun-tts.ts'
-import { buildIatFrames, resultText } from '../src/api/xfyun-iat.ts'
 import { DEFAULT_SETTINGS, type Word } from '../src/services/types.ts'
 
 const SRC = path.resolve(import.meta.dirname, '../src')
@@ -247,64 +245,6 @@ test('评分严格度三档生效；结果不含发音维度文案', () => {
 })
 
 /* ---------------- P3 / P4 接口实测口径 ---------------- */
-
-test('TTS：speed 以 50 为 1.0× 基准；音频帧按 seq 重排', () => {
-  assert.equal(speedToXf(1), 50)
-  assert.equal(speedToXf(0.5), 25)
-  assert.equal(speedToXf(2), 100)
-  assert.equal(speedToXf(9), 100)
-  // 逐帧解码再合并：单帧带补位时直接拼 base64 会在第一个 `=` 处截断
-  const merged = mergeFrames([
-    { seq: 2, audio: 'Qw==' },
-    { seq: 0, audio: 'QQ==' },
-    { seq: 1, audio: 'Qg==' },
-  ])
-  assert.equal(Buffer.from(merged).toString('utf8'), 'ABC')
-  // 带补位的中途帧也不能截断后面的帧
-  const padded = mergeFrames([
-    { seq: 0, audio: 'QQ==' },
-    { seq: 1, audio: 'Qg==' },
-  ])
-  assert.equal(Buffer.from(padded).toString('utf8'), 'AB')
-})
-
-test('TTS：英文美音走讯飞，UK 英音走原生（讯飞只授权美式音色）', () => {
-  assert.equal(preferNativeVoice({ lang: 'en', accent: 'US' }), false)
-  assert.equal(preferNativeVoice({ lang: 'en', accent: undefined }), false)
-  assert.equal(preferNativeVoice({ lang: 'en', accent: 'UK' }), true)
-  // 中文与口音无关
-  assert.equal(preferNativeVoice({ lang: 'zh', accent: 'UK' }), false)
-})
-
-test('听写：首帧带 common/business、末帧 status=2，响应按 ws[].cw[].w 拼文本', () => {
-  const frames = buildIatFrames('A'.repeat(3000), 'en') as Array<{
-    common?: { app_id: string }
-    business?: { language: string; domain: string; accent?: string }
-    data: { status: number; audio: string; format: string; encoding: string }
-  }>
-  assert.equal(frames.length, 3)
-  assert.ok(frames[0].common)
-  assert.equal(frames[0].business?.language, 'en_us')
-  assert.equal(frames[0].business?.domain, 'iat')
-  // format / encoding 只放在 data 帧里；business 传这两个字段会被 10163 拒掉
-  assert.equal((frames[0].business as Record<string, unknown>).format, undefined)
-  assert.equal(frames[0].data.format, 'audio/mpeg')
-  assert.equal(frames[0].data.encoding, 'lame')
-  // 英文不传 accent（只有中文听写用 mandarin）
-  assert.equal(frames[0].business?.accent, undefined)
-  assert.equal(frames[0].data.status, 0)
-  assert.equal(frames[1].data.status, 1)
-  assert.equal(frames[2].data.status, 2)
-  assert.equal(frames[2].data.audio, '')
-  assert.equal(frames[1].common, undefined)
-
-  const zh = buildIatFrames('AAA', 'zh') as Array<{ business?: { accent?: string; language: string } }>
-  assert.equal(zh[0].business?.language, 'zh_cn')
-  assert.equal(zh[0].business?.accent, 'mandarin')
-
-  assert.equal(resultText({ ws: [{ cw: [{ w: 'hello' }] }, { cw: [{ w: ' world' }] }] }), 'hello world')
-  assert.equal(resultText(undefined), '')
-})
 
 test('2.1 播放片段：播放顺序 / 重复次数 / 提示语种', () => {
   // 默认只读英文（2026-11-15 用户要求：学习时不需要读中文）

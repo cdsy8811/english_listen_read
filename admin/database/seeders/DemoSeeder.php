@@ -39,6 +39,9 @@ class DemoSeeder extends Seeder
             ['app_user_id' => $user->id, 'uuid' => $unitUuid],
             [
                 'title' => 'Unit 1 演示词表',
+                'publisher' => '人教版',
+                'grade' => '七年级',
+                'semester' => '上册',
                 'source_img' => '',
                 'created_at_ms' => $now - 86400000,
                 'client_updated_at_ms' => $now - 86400000,

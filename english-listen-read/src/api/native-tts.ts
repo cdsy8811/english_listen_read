@@ -1,12 +1,12 @@
 /**
- * 安卓原生 TTS 降级档（完全离线、免费）。
- * 方案第 5 节结论：plus.android.importClass('android.speech.tts.TextToSpeech')
- * + OnInitListener 可用；风险是中文语音包可能 LANG_MISSING_DATA。
- * 主线已全部改用讯飞超拟人（中文 / 英文美音），本档只在三种情况使用：
- * 无网 / 云调用失败 / 用户选 UK 英音（讯飞只授权了美式音色）。不进主线。
+ * 原生 TTS 降级档（完全离线、免费）。
+ * 安卓：plus.android + android.speech.tts.TextToSpeech（OnInitListener 可用）；
+ * iOS：plus.ios + AVSpeechSynthesizer（系统语音，随系统语言包）。
+ * 主线已改用自建 Sherpa TTS（英文 US / UK、中文可配），本档只在三种情况使用：
+ * 无网 / 云调用失败 / 中文音色未配置（SHERPA_TTS_VOICE_ZH 为空）。不进主线。
  */
 import { logger } from '../utils/log.ts'
-import type { SpeakOptions } from './xfyun-tts.ts'
+import type { SpeakOptions } from './tts.ts'
 
 type TtsInstance = {
   setLanguage: (l: unknown) => number
@@ -16,12 +16,32 @@ type TtsInstance = {
   shutdown: () => void
 }
 
+type IosUtterance = {
+  plusSetAttribute: (key: string, value: unknown) => void
+}
+
+type IosSynth = {
+  speakUtterance: (u: unknown) => void
+  stopSpeakingAtBoundary: (boundary: number) => boolean
+  plusSetAttribute: (key: string, value: unknown) => void
+}
+
 /** importClass 返回的是泛化的 PlusAndroidClassObject，按实际用到的类收敛类型。 */
 function androidClass<T>(name: string): T {
   return plus.android.importClass(name) as unknown as T
 }
 
+/** 运行时判断 iOS：App 端一份 JS 同时跑安卓 / iOS，不能用编译期平台宏区分。 */
+function isIos(): boolean {
+  try {
+    return String(uni.getSystemInfoSync().platform || '').toLowerCase() === 'ios'
+  } catch (_) {
+    return false
+  }
+}
+
 let cached: TtsInstance | null = null
+let cachedIos: IosSynth | null = null
 
 export function nativeAvailable(): boolean {
   // #ifdef APP-PLUS
@@ -59,8 +79,11 @@ function browserSpeak(text: string, opts: SpeakOptions): Promise<void> {
   })
 }
 
+/* ---------------- Android ---------------- */
+
 function instance(): TtsInstance | null {
   // #ifdef APP-PLUS
+  if (isIos()) return null
   if (cached) return cached
   try {
     const TTS = androidClass<new (activity: unknown, listener: unknown) => TtsInstance>(
@@ -85,12 +108,82 @@ function instance(): TtsInstance | null {
   // #endif
 }
 
+/* ---------------- iOS ---------------- */
+
+/** AVSpeechUtterance.rate 是 0–1，默认 0.5；把播放倍速映射到这个区间。 */
+function iosRate(speed: number): number {
+  return Math.min(1, Math.max(0.1, 0.5 * (Number.isFinite(speed) ? speed : 1)))
+}
+
+function iosSynth(): IosSynth | null {
+  // #ifdef APP-PLUS
+  if (cachedIos) return cachedIos
+  try {
+    const Synth = plus.ios.importClass('AVSpeechSynthesizer') as new () => IosSynth
+    cachedIos = new Synth()
+    return cachedIos
+  } catch (e) {
+    logger.warn('tts.ios.init', { name: (e as Error).name })
+    return null
+  }
+  // #endif
+  // #ifndef APP-PLUS
+  return null
+  // #endif
+}
+
 /**
- * 原生朗读：用 UtteranceProgressListener 的 onDone / onError 完成回调收口，
- * 播放队列由回调驱动，绝不用固定 sleep 估算时长。
+ * iOS 朗读：AVSpeechSynthesizerDelegate 的 didFinish / didCancel 驱动队列。
+ * 代理用 Objective-C 选择器名（带冒号）注册，这是 plus.ios.implements 的约定。
+ */
+function iosSpeak(text: string, opts: SpeakOptions): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const synth = iosSynth()
+    if (!synth) { resolve(); return }
+    let done = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let delegate: unknown = null
+    const finish = () => {
+      if (done) return
+      done = true
+      if (timer) clearTimeout(timer)
+      try { if (delegate) plus.ios.deleteObject(delegate) } catch (_) { /* ignore */ }
+      resolve()
+    }
+    try {
+      const Utterance = plus.ios.importClass('AVSpeechUtterance') as {
+        speechUtteranceWithString: (t: string) => IosUtterance
+      }
+      const Voice = plus.ios.importClass('AVSpeechSynthesisVoice') as {
+        voiceWithLanguage: (lang: string) => unknown
+      }
+      const utter = Utterance.speechUtteranceWithString(text)
+      utter.plusSetAttribute('rate', iosRate(opts.speed))
+      utter.plusSetAttribute('volume', Math.min(1, Math.max(0, opts.volume / 100)))
+      const language = opts.lang === 'zh' ? 'zh-CN' : (opts.accent === 'UK' ? 'en-GB' : 'en-US')
+      const voice = Voice.voiceWithLanguage(language)
+      if (voice) utter.plusSetAttribute('voice', voice)
+      delegate = plus.ios.implements('AVSpeechSynthesizerDelegate', {
+        'speechSynthesizer:didFinishSpeechUtterance:': () => finish(),
+        'speechSynthesizer:didCancelSpeechUtterance:': () => finish(),
+      })
+      synth.plusSetAttribute('delegate', delegate)
+      synth.speakUtterance(utter)
+      // 代理丢失时的兜底（不是串播计时，只是防止队列永久卡死）
+      timer = setTimeout(finish, Math.max(4000, text.length * 220))
+    } catch (e) {
+      logger.warn('tts.ios.fail', { name: (e as Error).name })
+      finish()
+    }
+  })
+}
+
+/**
+ * 原生朗读：完成回调驱动队列，不用固定 sleep 串播。
  */
 export async function nativeSpeak(text: string, opts: SpeakOptions): Promise<void> {
   // #ifdef APP-PLUS
+  if (isIos()) { await iosSpeak(text, opts); return }
   const tts = instance()
   if (!tts) return
   const Locale = androidClass<{ CHINESE: unknown; US: unknown; UK: unknown }>('java.util.Locale')
@@ -128,6 +221,10 @@ export async function nativeSpeak(text: string, opts: SpeakOptions): Promise<voi
 /** 打断正在朗读的内容（用户点停止 / 切词时用），不销毁实例。 */
 export function interruptNative(): void {
   // #ifdef APP-PLUS
+  if (isIos()) {
+    try { cachedIos?.stopSpeakingAtBoundary(0) } catch (_) { /* ignore */ }
+    return
+  }
   try { (cached as TtsInstance & { stop?: () => number } | null)?.stop?.() } catch (_) { /* ignore */ }
   // #endif
   // #ifndef APP-PLUS
@@ -137,6 +234,12 @@ export function interruptNative(): void {
 
 export function releaseNative(): void {
   // #ifdef APP-PLUS
+  if (isIos()) {
+    try { cachedIos?.stopSpeakingAtBoundary(0) } catch (_) { /* ignore */ }
+    try { if (cachedIos) plus.ios.deleteObject(cachedIos) } catch (_) { /* ignore */ }
+    cachedIos = null
+    return
+  }
   try { cached?.shutdown() } catch (_) { /* ignore */ }
   cached = null
   // #endif

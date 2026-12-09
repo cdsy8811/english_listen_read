@@ -1,5 +1,7 @@
 ﻿<template>
   <view class="page">
+    <TextbookHeader :book="currentBook" />
+
     <!-- 顶部快捷入口 -->
     <view class="lib-quick">
       <view class="quick-card" @click="onCapture">
@@ -119,8 +121,10 @@
 import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import WordEditor from '@/components/WordEditor.vue'
+import TextbookHeader from '@/components/TextbookHeader.vue'
 import { useLibraryStore } from '@/store/library'
 import * as repo from '@/services/storage'
+import { getCurrentTextbook, type Textbook } from '@/services/textbook'
 import { seedBuiltinVocab, SEED_UNITS, SEED_WORDS } from '@/services/seed'
 import { ensurePrivacyNotice } from '@/utils/privacy'
 import type { Word, WordDraft } from '@/services/types'
@@ -129,18 +133,21 @@ const library = useLibraryStore()
 const editing = ref(false)
 const editingId = ref('')
 const editDraft = ref<WordDraft | undefined>()
+const currentBook = ref<Textbook | null>(null)
 
 const unitTitles = computed(() => library.units.map((u) => u.title))
 const unitIndex = computed(() => Math.max(0, library.units.findIndex((u) => u.id === library.currentUnitId)))
 
 onShow(async () => {
   void ensurePrivacyNotice()
+  currentBook.value = getCurrentTextbook()
   await library.refreshUnits()
   if (!library.currentUnitId && library.units.length) await library.openUnit(library.units[0].id)
   else if (library.currentUnitId) await library.openUnit(library.currentUnitId)
 })
 
 onPullDownRefresh(async () => {
+  currentBook.value = getCurrentTextbook()
   await library.refreshUnits()
   if (library.currentUnitId) await library.openUnit(library.currentUnitId)
   uni.stopPullDownRefresh()

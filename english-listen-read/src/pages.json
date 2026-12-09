@@ -1,14 +1,18 @@
 {
   "pages": [
+    { "path": "pages/login/login", "style": { "navigationBarTitleText": "登录", "navigationStyle": "custom" } },
     { "path": "pages/index/index", "style": { "navigationBarTitleText": "首页", "enablePullDownRefresh": true } },
     { "path": "pages/library/library", "style": { "navigationBarTitleText": "词库", "enablePullDownRefresh": true } },
     { "path": "pages/read/read", "style": { "navigationBarTitleText": "跟读", "enablePullDownRefresh": true } },
     { "path": "pages/read/compose", "style": { "navigationBarTitleText": "手工添加短文" } },
     { "path": "pages/dict/dict", "style": { "navigationBarTitleText": "电子词典" } },
+    { "path": "pages/textbook/textbook", "style": { "navigationBarTitleText": "课本" } },
+    { "path": "pages/textbook/select", "style": { "navigationBarTitleText": "选择课本", "enablePullDownRefresh": true } },
     { "path": "pages/mine/mine", "style": { "navigationBarTitleText": "我的" } },
     { "path": "pages/records/records", "style": { "navigationBarTitleText": "学习记录" } },
     { "path": "pages/about/about", "style": { "navigationBarTitleText": "关于" } },
     { "path": "pages/settings/settings", "style": { "navigationBarTitleText": "设置" } },
+    { "path": "pages/settings/speech", "style": { "navigationBarTitleText": "语音服务测试" } },
     { "path": "pages/capture/capture", "style": { "navigationBarTitleText": "拍照入库" } },
     { "path": "pages/review/review", "style": { "navigationBarTitleText": "识别校对" } },
     { "path": "pages/mode/mode", "style": { "navigationBarTitleText": "选择练习模式" } },
@@ -46,6 +50,12 @@
         "text": "跟读",
         "iconPath": "static/tabbar/read.png",
         "selectedIconPath": "static/tabbar/read-active.png"
+      },
+      {
+        "pagePath": "pages/textbook/textbook",
+        "text": "课本",
+        "iconPath": "static/tabbar/book.png",
+        "selectedIconPath": "static/tabbar/book-active.png"
       },
       {
         "pagePath": "pages/mine/mine",

@@ -6,8 +6,8 @@
 
 > **当前状态：P1–P6 工程代码已完成**（2026-11-06），2026-11-21 新增「电子词典」与「跟读」。工程在 [`english-listen-read/`](english-listen-read/)：App / H5 双端编译通过、84 项离线自测全过、类型检查 0 错误、密钥扫描无泄漏。
 > **APK 二进制待在 HBuilderX 云打包产出**（本机无 Android SDK，云打包需 DCloud 登录态），步骤见 [`docs/打包指南.md`](docs/打包指南.md)。
-> **凭据方案 C：APK 完全独立运行**，装好后不需要电脑、不需要服务器、不需要云账号。第一版 AI、OCR 与语音能力统一使用**讯飞**，App 端直接签名并直连讯飞接口。方案与授权记录见 [`docs/开发方案.md` 第 11 节](docs/开发方案.md)。
-> **2026-11-23 新增 `admin/` 云端后端**（Laravel 12 + Vue 3.5 + Element Plus）：后台管理、App 多账号与增量同步、讯飞代理。**App 端尚未接入**，当前 APK 仍按方案 C 直连；接入计划见 [`docs/开发方案.md` 第 16 节](docs/开发方案.md)。
+> **凭据方案 C：AI 仍由 APK 独立直连讯飞**，装好后不需要电脑、不需要自建代理。登录与成绩同步使用自建云端 `en.hcplus.cn`；登录成功后断网仍可继续用本机数据。第一版 AI、OCR 与语音能力统一使用**讯飞**，App 端直接签名并直连讯飞接口。方案与授权记录见 [`docs/开发方案.md` 第 11 节](docs/开发方案.md)。
+> **2026-11-23 新增 `admin/` 云端后端**（Laravel 12 + Vue 3.5 + Element Plus）：后台管理、App 多账号与增量同步、讯飞代理。**2026-11-24 App 已接入登录与成绩同步**：必须登录、可自助注册，词库 / 成绩 / 跟读 / 学习记录 / 设置增量同步到 `https://en.hcplus.cn/api/v1`。AI 仍按方案 C 直连讯飞，尚未迁到云端代理；接入细则见 [`docs/开发方案.md` 第 16 节](docs/开发方案.md)。
 
 ---
 
@@ -39,9 +39,11 @@
 | [`tools/`](tools/) | P0 联调探针与开发期本机代理（**正式 APK 不使用**），不含密钥 |
 | [`docs/新会话开发提示词.md`](docs/新会话开发提示词.md) | 可整段复制到新会话、直接接着完成 P1–P6 的自包含开发指令 |
 | [`docs/打包指南.md`](docs/打包指南.md) | **云打包出 APK、混淆加固、真机验收、故障排查的完整步骤** |
+| [`docs/ios-testflight.md`](docs/ios-testflight.md) | **iOS / TestFlight 自用出包**：Bundle ID、证书与描述文件、云打包命令、Windows 上传 IPA、真机首测清单 |
 | [`english-listen-read/`](english-listen-read/) | App 工程源码：`src/api/`（讯飞接口与签名）、`src/services/`（可插拔能力层）、`src/pages/`、`tests/`、`scripts/` |
 | [`admin/`](admin/) | **云端后端**：Laravel 12 + Vue 3.5 + Element Plus；`/admin` 后台、`/api/admin` 后台接口、`/api/v1` App 接口（登录 / 增量同步 / 讯飞代理）。见 [`admin/docs/API.md`](admin/docs/API.md) 与 [`admin/docs/部署-宝塔.md`](admin/docs/部署-宝塔.md) |
 | [`docs/plans/`](docs/plans/) | 云端后端设计与实现计划（2026-11-22） |
+| [`textbook-fetcher/`](textbook-fetcher/) | **电子课本抓取工具**（独立 Node 工具，不参与 App 构建）：按标题从头条抓整本课本页面图 + PDF，输出到 `data/books/<书名>/`，作为 OCR / 词库的基础数据 |
 
 ## 技术栈
 
@@ -81,7 +83,8 @@
 - 在 HBuilderX 登录 DCloud 账号、获取 AppID、云打包产出 APK（见 `docs/打包指南.md` 第 2–3 节）。
 - 打包后做一次免费加固并重新签名；在讯飞控制台确认用量上限与告警已设置。
 - 真机（Android 10–15）跑一遍：关掉电脑、换网络，拍照入库 + 2.1 共读 + 2.2 / 2.3 作答全流程；断网时首页与已缓存音频可用。
-- 中文 / 英文朗读都用讯飞超拟人：中文 `x5_lingxiaoxuan_flow`、英文 `x5_EnUs_Lila_flow`（美式女声，2026-11-21 实测可用）；英文只有美式音色，选 UK 英音或云端不可用时自动降级安卓原生 TTS。
+- 朗读 / 听写走自建 Sherpa 服务（2026-12-09 起）：设置页的音色来自服务端 `GET /voices`（英文 / 中文分开选，可试听），未选时回退 `SHERPA_TTS_VOICE_US/UK/ZH`，中文音色为空时自动降级安卓原生 TTS；识别服务当前只有英文 Whisper，中文作答先用输入框。
+- 讯飞只保留 OCR / 抽取 / 判分 / 词典 / 翻译；打包后做一次免费加固并重新签名，并在控制台确认用量上限与告警。
 
 ## 常用命令
 

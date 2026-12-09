@@ -279,6 +279,12 @@ class SyncService
         switch ($entity) {
             case 'unit':
                 $model->title = trim((string) $data['title']);
+                // 教材信息由后台维护，App 未携带时保留原值，避免推送覆盖。
+                foreach (['publisher', 'grade', 'semester'] as $field) {
+                    if (array_key_exists($field, $data)) {
+                        $model->{$field} = trim((string) $data[$field]);
+                    }
+                }
                 $model->source_img = (string) ($data['source_img'] ?? '');
                 $model->created_at_ms = $this->intOr($data['created_at'] ?? $data['created_at_ms'] ?? 0);
                 break;
@@ -367,6 +373,9 @@ class SyncService
         return match ($entity) {
             'unit' => [
                 'title' => $row->title,
+                'publisher' => (string) $row->publisher,
+                'grade' => (string) $row->grade,
+                'semester' => (string) $row->semester,
                 'source_img' => $row->source_img,
                 'created_at' => (int) $row->created_at_ms,
             ],
